@@ -588,46 +588,6 @@ class SimpleDataService {
       await storage.storeAppointments(filteredAppointments);
       this.clearAllCaches();
 
-      // Clear ALL caches aggressively after deletion
-
-      try {
-        memoryManager.clearCache('search');
-      } catch { // Error handled silently
-    }
-
-      try {
-        memoryManager.clearCache('default');
-      } catch { // Error handled silently
-    }
-
-      try {
-        memoryManager.delete('search', 'appointments_total_count');
-      } catch { // Error handled silently
-    }
-
-      // Also clear any appointment-related medical cache entries
-      try {
-        medicalCache.clearCache('all');
-      } catch { // Error handled silently
-    }
-
-      // Clear localStorage cache entries as well
-      const localStorageKeys = [
-        'appointments',
-        'appointments_total_count',
-        'appointments_search_',
-        'appointments_search',
-        'appointments_cache'
-      ];
-
-      localStorageKeys.forEach(key => {
-        try {
-          localStorage.removeItem(key);
-        } catch { // Error handled silently
-    }
-      });
-
-
       log.info(
         'Appointment deleted successfully',
         { id, remainingCount: filteredAppointments.length },
@@ -743,44 +703,6 @@ class SimpleDataService {
       await storage.storeInvoices(filteredInvoices);
 
       this.clearAllCaches();
-
-      try {
-        memoryManager.clearCache('search');
-      } catch { // Error handled silently
-    }
-
-      try {
-        memoryManager.clearCache('default');
-      } catch { // Error handled silently
-    }
-
-      try {
-        memoryManager.delete('search', 'invoices_total_count');
-      } catch { // Error handled silently
-    }
-
-      // Also clear any invoice-related medical cache entries
-      try {
-        medicalCache.clearCache('all');
-      } catch { // Error handled silently
-    }
-
-      // Clear localStorage cache entries as well
-      const localStorageKeys = [
-        'invoices',
-        'invoices_total_count',
-        'invoices_search_',
-        'invoices_search',
-        'invoices_cache'
-      ];
-
-      localStorageKeys.forEach(key => {
-        try {
-          localStorage.removeItem(key);
-        } catch { // Error handled silently
-    }
-      });
-
 
       log.info(
         'Invoice deleted successfully',
@@ -913,44 +835,6 @@ class SimpleDataService {
 
       this.clearAllCaches();
 
-      try {
-        memoryManager.clearCache('search');
-      } catch { // Error handled silently
-    }
-
-      try {
-        memoryManager.clearCache('default');
-      } catch { // Error handled silently
-    }
-
-      // Also clear any operator-related medical cache entries
-      try {
-        medicalCache.clearCache('all');
-      } catch { // Error handled silently
-    }
-
-      // Clear localStorage cache entries as well
-      const localStorageKeys = [
-        'operators',
-        'operators_search_',
-        'operators_search',
-        'operators_cache'
-      ];
-
-      localStorageKeys.forEach(key => {
-        try {
-          localStorage.removeItem(key);
-        } catch { // Error handled silently
-    }
-      });
-
-      // Clear medical cache as well
-      try {
-        medicalCache.clearCache('operators');
-      } catch { // Error handled silently
-    }
-
-
       log.info(
         'Operator deleted successfully',
         { id, remainingCount: filteredOperators.length },
@@ -965,34 +849,7 @@ class SimpleDataService {
 
   // Clear operators cache method
   static async clearOperatorsCache(): Promise<void> {
-    try {
-
-      // Clear medical cache
-      medicalCache.clearCache('operators');
-
-      // Clear localStorage entries
-      const localStorageKeys = [
-        'operators',
-        'operators_search_',
-        'operators_search',
-        'operators_cache'
-      ];
-
-      localStorageKeys.forEach(key => {
-        try {
-          Object.keys(localStorage).forEach(localStorageKey => {
-            if (localStorageKey.includes(key)) {
-              localStorage.removeItem(localStorageKey);
-            }
-          });
-        } catch { // Error handled silently
-    }
-      });
-
-      log.info('Operators cache cleared', {}, 'SimpleDataService');
-    } catch (error) {
-      log.error('Failed to clear operators cache', { error }, 'SimpleDataService');
-    }
+    memoryManager.clearCache('static');
   }
 
   // Treatments
@@ -1016,6 +873,7 @@ class SimpleDataService {
   static async saveTreatments(treatments: Treatment[]): Promise<void> {
     try {
       await storage.store('treatments', treatments);
+      memoryManager.clearCache('static');
       medicalCache.setTreatments(treatments);
       log.info('Treatments saved successfully', { count: treatments.length }, 'SimpleDataService');
     } catch (error) {
@@ -1125,38 +983,8 @@ class SimpleDataService {
 
   // Utility methods
   static async clearPatientsCache(): Promise<void> {
-    try {
-      // Clear all patient-related caches
-      memoryManager.clearCache('search');
-      memoryManager.delete('search', 'patients_total_count');
-      medicalCache.clearCache('patients');
-      medicalCache.clearCache('search');
-
-      // Clear localStorage entries related to patients
-      const localStorageKeys = [
-        'patients',
-        'patients_total_count',
-        'patients_search_',
-        'patients_search',
-        'patients_cache'
-      ];
-
-      localStorageKeys.forEach(key => {
-        try {
-          // Only clear keys that start with our patterns to avoid clearing unrelated data
-          Object.keys(localStorage).forEach(localStorageKey => {
-            if (localStorageKey.includes(key)) {
-              localStorage.removeItem(localStorageKey);
-            }
-          });
-        } catch { // Error handled silently
-    }
-      });
-
-      log.info('Patient caches cleared successfully', {}, 'SimpleDataService');
-    } catch (error) {
-      log.error('Failed to clear patient caches', { error }, 'SimpleDataService');
-    }
+    memoryManager.clearCache('patients');
+    memoryManager.clearCache('search');
   }
 
   // Debug method to check storage contents
