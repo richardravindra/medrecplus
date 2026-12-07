@@ -1,3 +1,5 @@
+import { memoryManager } from './SimpleMemoryManager';
+
 export interface CacheEntry<T> {
   data: T;
   timestamp: number;
@@ -12,51 +14,44 @@ export interface CacheStats {
   memoryUsage: number;
 }
 
+let nextCacheId = 0;
+
+/**
+ * Backwards-compatible scoped cache API. The actual entries and expiry logic
+ * are owned by SimpleMemoryManager so the application has one cache engine.
+ */
 export class CacheManager {
-  private cache: Map<string, CacheEntry<unknown>> = new Map();
+  private readonly cacheName: string;
   private readonly defaultTTL: number;
   private readonly maxEntries: number;
-  private cleanupInterval: ReturnType<typeof setInterval>;
+  private hits = new Map<string, number>();
 
   constructor(defaultTTL: number = 5 * 60 * 1000, maxEntries: number = 1000) {
     this.defaultTTL = defaultTTL;
     this.maxEntries = maxEntries;
+    this.cacheName = `compat-cache-${nextCacheId++}`;
+    this.configure(this.defaultTTL);
+  }
 
-    // Cleanup expired entries every minute
-    this.cleanupInterval = setInterval(() => this.cleanup(), 60 * 1000);
+  private configure(ttl: number): void {
+    memoryManager.configureCache(this.cacheName, {
+      ttl,
+      maxSize: this.maxEntries
+    });
   }
 
   set<T>(key: string, data: T, customTTL?: number): void {
-    // Evict oldest entries if cache is full
-    if (this.cache.size >= this.maxEntries) {
-      this.evictOldest();
-    }
-
-    const entry: CacheEntry<T> = {
-      data,
-      timestamp: Date.now(),
-      ttl: customTTL || this.defaultTTL,
-      hits: 0
-    };
-
-    this.cache.set(key, entry);
+    this.configure(customTTL ?? this.defaultTTL);
+    memoryManager.set(this.cacheName, key, data);
+    this.hits.set(key, this.hits.get(key) || 0);
   }
 
   get<T>(key: string): T | null {
-    const entry = this.cache.get(key);
-
-    if (!entry) {
-      return null;
+    const value = memoryManager.get<T>(this.cacheName, key);
+    if (value !== null) {
+      this.hits.set(key, (this.hits.get(key) || 0) + 1);
     }
-
-    // Check if entry has expired
-    if (Date.now() - entry.timestamp > entry.ttl) {
-      this.cache.delete(key);
-      return null;
-    }
-
-    entry.hits++;
-    return entry.data as T;
+    return value;
   }
 
   has(key: string): boolean {
@@ -64,138 +59,75 @@ export class CacheManager {
   }
 
   invalidate(key: string): boolean {
-    return this.cache.delete(key);
+    this.hits.delete(key);
+    return memoryManager.delete(this.cacheName, key);
   }
 
   invalidatePattern(pattern: string): number {
-    const regex = new RegExp(pattern.replace('*', '.*'));
-    let deleted = 0;
-
-    for (const key of this.cache.keys()) {
-      if (regex.test(key)) {
-        this.cache.delete(key);
-        deleted++;
+    const removed = memoryManager.invalidatePattern(this.cacheName, pattern);
+    for (const key of this.hits.keys()) {
+      if (new RegExp(pattern.replace('*', '.*')).test(key)) {
+        this.hits.delete(key);
       }
     }
-
-    return deleted;
+    return removed;
   }
 
   clear(): void {
-    this.cache.clear();
+    memoryManager.clearCache(this.cacheName);
+    this.hits.clear();
   }
 
   private cleanup(): void {
-    const now = Date.now();
-    const toDelete: string[] = [];
-
-    for (const [key, entry] of this.cache.entries()) {
-      if (now - entry.timestamp > entry.ttl) {
-        toDelete.push(key);
-      }
-    }
-
-    toDelete.forEach(key => this.cache.delete(key));
-  }
-
-  private evictOldest(): void {
-    let oldestKey: string | null = null;
-    let oldestTime = Date.now();
-
-    for (const [key, entry] of this.cache.entries()) {
-      if (entry.timestamp < oldestTime) {
-        oldestTime = entry.timestamp;
-        oldestKey = key;
-      }
-    }
-
-    if (oldestKey) {
-      this.cache.delete(oldestKey);
-    }
+    memoryManager.cleanup();
   }
 
   getStats(): CacheStats {
-    const entries = Array.from(this.cache.values());
-
+    const entries = memoryManager.dump(this.cacheName);
+    const totalHits = entries.reduce((sum, item) => sum + (this.hits.get(item.key) || 0), 0);
+    const memoryUsage = entries.reduce(
+      (sum, item) => sum + item.key.length * 2 + JSON.stringify(item.entry.data).length * 2 + 64,
+      0
+    );
     return {
-      totalEntries: this.cache.size,
-      totalHits: entries.reduce((sum, entry) => sum + entry.hits, 0),
-      averageHits:
-        entries.length > 0
-          ? entries.reduce((sum, entry) => sum + entry.hits, 0) / entries.length
-          : 0,
-      memoryUsage: this.estimateMemoryUsage()
+      totalEntries: entries.length,
+      totalHits,
+      averageHits: entries.length > 0 ? totalHits / entries.length : 0,
+      memoryUsage
     };
   }
 
-  private estimateMemoryUsage(): number {
-    let size = 0;
-    for (const [key, entry] of this.cache.entries()) {
-      size += key.length * 2; // String character size
-      size += JSON.stringify(entry.data).length * 2;
-      size += 64; // Estimated overhead
-    }
-    return size;
-  }
-
-  // Advanced caching methods
   getOrSet<T>(key: string, factory: () => T | Promise<T>, customTTL?: number): Promise<T> {
     const cached = this.get<T>(key);
-    if (cached !== null) {
-      return Promise.resolve(cached);
-    }
+    if (cached !== null) return Promise.resolve(cached);
 
-    const result = factory();
-    if (result instanceof Promise) {
-      return result.then(data => {
-        this.set(key, data, customTTL);
-        return data;
-      });
-    } else {
-      this.set(key, result, customTTL);
-      return Promise.resolve(result);
-    }
+    return Promise.resolve(factory()).then(value => {
+      this.set(key, value, customTTL);
+      return value;
+    });
   }
 
-  // Multiple operations
   getMultiple<T>(keys: string[]): Map<string, T | null> {
-    const result = new Map<string, T | null>();
-    for (const key of keys) {
-      result.set(key, this.get<T>(key));
-    }
-    return result;
+    return new Map(keys.map(key => [key, this.get<T>(key)]));
   }
 
   setMultiple<T>(entries: Map<string, T>, customTTL?: number): void {
-    for (const [key, data] of entries.entries()) {
-      this.set(key, data, customTTL);
-    }
+    entries.forEach((value, key) => this.set(key, value, customTTL));
   }
 
   invalidateMultiple(keys: string[]): number {
-    let deleted = 0;
-    for (const key of keys) {
-      if (this.cache.delete(key)) {
-        deleted++;
-      }
-    }
-    return deleted;
+    return keys.reduce((deleted, key) => deleted + (this.invalidate(key) ? 1 : 0), 0);
   }
 
-  // Cache warming and preloading
   async warm<T>(entries: Map<string, () => T | Promise<T>>, customTTL?: number): Promise<void> {
-    const promises = Array.from(entries.entries()).map(async ([key, factory]) => {
-      try {
+    await Promise.allSettled(
+      Array.from(entries, async ([key, factory]) => {
         const data = await factory();
         this.set(key, data, customTTL);
-      } catch { // Error handled silently
-    }
-    });
-
-    await Promise.allSettled(promises);
+      })
+    );
   }
 
-  // Advanced cache strategies
   memoize<T extends (...args: unknown[]) => unknown>(
     fn: T,
     keyGenerator?: (...args: Parameters<T>) => string,
@@ -203,46 +135,34 @@ export class CacheManager {
   ): T {
     return ((...args: Parameters<T>) => {
       const key = keyGenerator ? keyGenerator(...args) : JSON.stringify(args);
-
       return this.getOrSet(key, () => fn(...args), ttl);
     }) as T;
   }
 
-  // Debugging and monitoring
   dump(): Array<{ key: string; entry: CacheEntry<unknown> }> {
-    return Array.from(this.cache.entries()).map(([key, entry]) => ({
+    return memoryManager.dump(this.cacheName).map(({ key, entry }) => ({
       key,
-      entry: { ...entry }
+      entry: {
+        data: entry.data,
+        timestamp: entry.timestamp,
+        ttl: entry.ttl,
+        hits: this.hits.get(key) || 0
+      }
     }));
   }
 
   getExpiredEntries(): string[] {
-    const now = Date.now();
-    const expired: string[] = [];
-
-    for (const [key, entry] of this.cache.entries()) {
-      if (now - entry.timestamp > entry.ttl) {
-        expired.push(key);
-      }
-    }
-
-    return expired;
+    return memoryManager.getExpiredEntries(this.cacheName);
   }
 
   destroy(): void {
-    if (this.cleanupInterval) {
-      clearInterval(this.cleanupInterval);
-    }
     this.clear();
   }
 }
 
-// Singleton cache instances for different purposes
 export const defaultCache = new CacheManager();
-export const shortTermCache = new CacheManager(30 * 1000, 500); // 30 seconds, 500 entries
-export const longTermCache = new CacheManager(30 * 60 * 1000, 200); // 30 minutes, 200 entries
+export const shortTermCache = new CacheManager(30 * 1000, 500);
+export const longTermCache = new CacheManager(30 * 60 * 1000, 200);
 
-// Cache factory for different use cases
-export const createCache = (ttl: number = 5 * 60 * 1000, maxEntries: number = 1000) => {
-  return new CacheManager(ttl, maxEntries);
-};
+export const createCache = (ttl: number = 5 * 60 * 1000, maxEntries: number = 1000) =>
+  new CacheManager(ttl, maxEntries);

@@ -100,6 +100,148 @@ class SimpleMemoryManager {
     return cache.delete(key);
   }
 
+  invalidatePattern(cacheName: string, pattern: string): number {
+    const cache = this.caches.get(cacheName);
+    if (!cache) return 0;
+
+    const expression = new RegExp(
+      `^${pattern
+        .split('*')
+        .map(part => part.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\  // Remove specific entry
+  delete(cacheName: string, key: string): boolean {
+    const cache = this.caches.get(cacheName);
+    if (!cache) {
+      return false;
+    }
+    return cache.delete(key);
+  }
+
+'))
+        .join('.*')}// Simplified memory management for medical records app
+// Focuses on essential caching without over-engineering
+import { Patient, Appointment, Invoice, Operator, Treatment, CustomExamination } from '../types';
+
+interface CacheEntry<T> {
+  data: T;
+  timestamp: number;
+  ttl: number;
+}
+
+interface SimpleCacheConfig {
+  ttl: number; // Time to live in milliseconds
+  maxSize: number; // Maximum number of entries
+}
+
+class SimpleMemoryManager {
+  private static instance: SimpleMemoryManager;
+  private caches = new Map<string, Map<string, CacheEntry<unknown>>>();
+  private configs = new Map<string, SimpleCacheConfig>();
+  private cleanupInterval: number | null = null;
+
+  private constructor() {
+    // Start periodic cleanup
+    this.startCleanup();
+  }
+
+  static getInstance(): SimpleMemoryManager {
+    if (!SimpleMemoryManager.instance) {
+      SimpleMemoryManager.instance = new SimpleMemoryManager();
+    }
+    return SimpleMemoryManager.instance;
+  }
+
+  // Configure a cache with essential settings only
+  configureCache(name: string, config: SimpleCacheConfig): void {
+    this.configs.set(name, config);
+
+    if (!this.caches.has(name)) {
+      this.caches.set(name, new Map());
+    }
+  }
+
+  // Store data in cache
+  set<T>(cacheName: string, key: string, data: T): void {
+    const cache = this.caches.get(cacheName);
+    const config = this.configs.get(cacheName);
+
+    if (!cache || !config) {
+      return; // Cache not configured
+    }
+
+    // Remove oldest entries if at max size
+    if (cache.size >= config.maxSize) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey) {
+        cache.delete(oldestKey);
+      }
+    }
+
+    cache.set(key, {
+      data,
+      timestamp: Date.now(),
+      ttl: config.ttl
+    });
+  }
+
+  // Retrieve data from cache
+  get<T>(cacheName: string, key: string): T | null {
+    const cache = this.caches.get(cacheName);
+    if (!cache) {
+      return null;
+    }
+
+    const entry = cache.get(key);
+    if (!entry) {
+      return null;
+    }
+
+    // Check if entry has expired
+    if (Date.now() - entry.timestamp > entry.ttl) {
+      cache.delete(key);
+      return null;
+    }
+
+    return entry.data as T;
+  }
+
+  // Check if key exists and is not expired
+  has(cacheName: string, key: string): boolean {
+    const entry = this.get(cacheName, key);
+    return entry !== null;
+  }
+
+
+    );
+    let deleted = 0;
+
+    for (const key of cache.keys()) {
+      if (expression.test(key)) {
+        cache.delete(key);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+
+  dump(cacheName: string): Array<{
+    key: string;
+    entry: { data: unknown; timestamp: number; ttl: number };
+  }> {
+    const cache = this.caches.get(cacheName);
+    if (!cache) return [];
+    return Array.from(cache.entries()).map(([key, entry]) => ({
+      key,
+      entry: { ...entry }
+    }));
+  }
+
+  getExpiredEntries(cacheName: string): string[] {
+    const now = Date.now();
+    return this.dump(cacheName)
+      .filter(({ entry }) => now - entry.timestamp > entry.ttl)
+      .map(({ key }) => key);
+  }
+
   // Clear entire cache
   clearCache(cacheName: string): void {
     const cache = this.caches.get(cacheName);
