@@ -16,6 +16,7 @@ import { useToast } from '../contexts/ToastContext';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { storage } from '../services/UnifiedStorage';
+import SimpleDataService from '../services/SimpleDataService';
 import { Invoice, Patient } from '../types';
 import { formatCurrencyForPrint, useCurrency } from '../utils/currencyUtils';
 import { log } from '../utils/logger';
@@ -55,7 +56,7 @@ const InvoiceDetails: React.FC = () => {
 
   const loadPatient = useCallback(async (patientId: number) => {
     try {
-      const foundPatient = await storage.getPatientById(patientId);
+      const foundPatient = await SimpleDataService.getPatientById(patientId);
       if (foundPatient) {
         // Patient found, will be set below
       }
@@ -66,7 +67,7 @@ const InvoiceDetails: React.FC = () => {
 
   const loadInvoice = useCallback(async (invoiceId: number) => {
     try {
-      const foundInvoice = await storage.getInvoiceById(invoiceId);
+      const foundInvoice = await SimpleDataService.getInvoiceById(invoiceId);
 
       if (foundInvoice) {
         setInvoice(foundInvoice);
@@ -110,7 +111,7 @@ const InvoiceDetails: React.FC = () => {
 
     setIsUpdating(true);
     try {
-      const updatedInvoice = await storage.updateInvoice(invoice.id, {
+      const updatedInvoice = await SimpleDataService.updateInvoice(invoice.id, {
         status: newStatus,
         updated_at: new Date().toISOString()
       });
@@ -145,7 +146,7 @@ const InvoiceDetails: React.FC = () => {
         'InvoiceDetails'
       );
 
-      await storage.deleteInvoice(invoice.id);
+      await SimpleDataService.deleteInvoice(invoice.id);
       showToast('success', 'Invoice deleted successfully.');
       setDeleteModalOpen(false);
       navigate('/invoices');

@@ -24,7 +24,7 @@ import {
   usePerformanceMonitor
 } from '../hooks/usePerformanceOptimization';
 import { Invoice } from '../types';
-import { storage } from '../services/UnifiedStorage';
+import SimpleDataService from '../services/SimpleDataService';
 import { log } from '../utils/logger';
 import { LazyInvoiceTable } from '../components/tables/LazyInvoiceTable';
 import DateRangeDropdown from '../components/DateRangeDropdown';
@@ -86,7 +86,7 @@ const OptimizedInvoices: React.FC = () => {
         }
 
         // Get all invoices from unified storage
-        const allInvoices = await storage.getInvoices();
+        const allInvoices = await SimpleDataService.getAllInvoices();
 
         // Apply date filtering if provided
         let filteredInvoices = [...allInvoices];
@@ -206,7 +206,7 @@ const OptimizedInvoices: React.FC = () => {
       message: 'Are you sure you want to delete this invoice? This action cannot be undone.',
       onConfirm: async () => {
         try {
-          await storage.deleteInvoice(id);
+          await SimpleDataService.deleteInvoice(id);
           log.info('Invoice deleted successfully', { id }, 'OptimizedInvoices');
           alertDialog.openDialog({
             title: 'Success',

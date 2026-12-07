@@ -27,7 +27,7 @@ import DialogContent from '@mui/joy/DialogContent';
 import FormControl from '@mui/joy/FormControl';
 import { Appointment, Treatment } from '../types';
 import { dataService } from '../services/SimpleMedRecDataService';
-import { storage } from '../services/UnifiedStorage';
+import SimpleDataService from '../services/SimpleDataService';
 import { log } from '../utils/logger';
 import { formatCurrencyWhole } from '../utils/currencyUtils';
 
@@ -54,7 +54,7 @@ const AppointmentDetails: React.FC = () => {
 
   const checkIfInvoiceExists = useCallback(async (appointmentId: number) => {
     try {
-      const invoices = await storage.getInvoices();
+      const invoices = await SimpleDataService.getAllInvoices();
       const existingInvoice = invoices.find(inv => inv.appointmentId === appointmentId);
       setHasInvoice(!!existingInvoice);
       return existingInvoice;
@@ -173,7 +173,7 @@ const AppointmentDetails: React.FC = () => {
 
   const generateInvoiceNumber = async () => {
     try {
-      const invoices = await storage.getInvoices();
+      const invoices = await SimpleDataService.getAllInvoices();
       const invoiceCount = invoices.length + 1;
       const date = new Date();
       const year = date.getFullYear();
@@ -215,15 +215,7 @@ const AppointmentDetails: React.FC = () => {
     };
 
     try {
-      // Save invoice using unified storage
-      const invoices = await storage.getInvoices();
-      const maxInvoiceId = invoices.length > 0 ? Math.max(...invoices.map(i => i.id || 0)) : 0;
-      const savedInvoice = {
-        ...newInvoice,
-        id: maxInvoiceId + 1
-      };
-      invoices.push(savedInvoice);
-      await storage.storeInvoices(invoices);
+      const savedInvoice = await SimpleDataService.saveInvoice(newInvoice);
       log.info(
         'Invoice created successfully',
         {
@@ -290,20 +282,18 @@ const AppointmentDetails: React.FC = () => {
         'AppointmentDetails'
       );
 
-      // Remove appointment using unified storage
-      const appointments = await storage.getAppointments();
-      const updatedAppointments = appointments.filter(apt => apt.id !== appointment.id);
-      await storage.storeAppointments(updatedAppointments);
-      const success = true;
+      const deleted = await SimpleDataService.deleteAppointment(appointment.id);
+      if (!deleted) {
+        setError('Appointment not found or already deleted.');
+        return;
+      }
 
-      if (success) {
-        // Remove associated invoice if it exists
-        const invoices = await storage.getInvoices();
-        const associatedInvoices = invoices.filter(inv => inv.appointmentId === appointment.id);
-
-        for (const invoice of associatedInvoices) {
-          await storage.deleteInvoice(invoice.id);
-        }
+      // Remove any invoices associated with the appointment.
+      const invoices = await SimpleDataService.getAllInvoices();
+      const associatedInvoices = invoices.filter(inv => inv.appointmentId === appointment.id);
+      for (const invoice of associatedInvoices) {
+        await SimpleDataService.deleteInvoice(invoice.id);
+      }
 
         navigate('/appointments');
       } else {
@@ -331,21 +321,13 @@ const AppointmentDetails: React.FC = () => {
 
     setEditedTreatments(updatedTreatments);
 
-    // Update appointment using unified storage
     try {
-      const appointments = await storage.getAppointments();
-      const appointmentIndex = appointments.findIndex(apt => apt.id === appointment.id);
-      if (appointmentIndex === -1) {
+      const updatedAppointment = await SimpleDataService.updateAppointment(appointment.id, {
+        treatments: updatedTreatments as Treatment[]
+      });
+      if (!updatedAppointment) {
         throw new Error('Appointment not found');
       }
-
-      const updatedAppointment = {
-        ...appointments[appointmentIndex],
-        treatments: updatedTreatments as Treatment[]
-      };
-
-      appointments[appointmentIndex] = updatedAppointment;
-      await storage.storeAppointments(appointments);
 
       if (updatedAppointment) {
         // Update local appointment state

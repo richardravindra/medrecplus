@@ -1,4 +1,4 @@
-import { Patient, Appointment } from '../types';
+import { Patient, Appointment, Operator, Treatment, CustomExamination } from '../types';
 import SimpleDataService from './SimpleDataService';
 import { SecurityService } from './SecurityService';
 import { memoryManager } from '../utils/SimpleMemoryManager';
@@ -159,6 +159,20 @@ export class SimpleMedRecDataService {
   async getAppointmentById(id: number): Promise<Appointment | null> {
     return this.withErrorHandling(`get appointment ${id}`, () =>
       SimpleDataService.getAppointmentById(id)
+    );
+  }
+
+  async getOperators(): Promise<Operator[]> {
+    return this.withErrorHandling('get operators', () => SimpleDataService.getOperators());
+  }
+
+  async getTreatments(): Promise<Treatment[]> {
+    return this.withErrorHandling('get treatments', () => SimpleDataService.getTreatments());
+  }
+
+  async getCustomExaminations(): Promise<CustomExamination[]> {
+    return this.withErrorHandling('get custom examinations', () =>
+      SimpleDataService.getCustomExaminations()
     );
   }
 
