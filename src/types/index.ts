@@ -20,12 +20,18 @@ export interface ColumnVisibility {
   date_added: boolean;
 }
 
+export interface CustomVitalSign {
+  name: string;
+  unit: string;
+  value: string | number;
+}
+
 export interface VitalSigns {
   bloodPressure: string;
   respirationRate: number;
   heartRate: number;
   borgScale: number;
-  [key: `custom_${string}`]: string | number | undefined; // Allow dynamic properties for custom examinations
+  [key: `custom_${string}`]: string | number | CustomVitalSign | undefined;
 }
 
 export interface Treatment {

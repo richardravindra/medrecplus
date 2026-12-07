@@ -142,11 +142,24 @@ class UnifiedStorage {
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(['data'], 'readwrite');
       const store = transaction.objectStore('data');
-      const request = store.put(data, key);
+      store.put(data, key);
 
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve();
-      transaction.oncomplete = () => db.close();
+      transaction.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+
+      transaction.onerror = () => {
+        const error = transaction.error || new Error('IndexedDB write failed');
+        db.close();
+        reject(error);
+      };
+
+      transaction.onabort = () => {
+        const error = transaction.error || new Error('IndexedDB write transaction aborted');
+        db.close();
+        reject(error);
+      };
     });
   }
 
@@ -192,6 +205,8 @@ class UnifiedStorage {
 
   private storeInLocalStorage(key: string, data: DataEntity[]): void {
     try {
+      // Remove stale direct or chunked values before replacing the record.
+      this.removeFromLocalStorage(key);
       const serialized = JSON.stringify(data);
       const size = new Blob([serialized]).size;
 
