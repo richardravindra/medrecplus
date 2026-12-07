@@ -121,9 +121,8 @@ export const SimplePerformanceOptimizer: React.FC<{
     runOptimization();
 
     // Cleanup on unmount
-    return () => {
-      memoryManager.stopCleanup();
-    };
+    // The singleton cache manager is shared by the whole app. Do not stop its
+    // cleanup timer when a wrapper component remounts (e.g. React StrictMode).
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Periodic status logging (in development only)

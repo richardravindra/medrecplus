@@ -8,6 +8,7 @@ export interface SecurityState {
 }
 
 export interface SecurityContextType {
+  isSecurityReady: boolean;
   isLocked: boolean;
   failedAttempts: number;
   lockoutTime: number | null;

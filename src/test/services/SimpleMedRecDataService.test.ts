@@ -1,187 +1,117 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SimpleMedRecDataService } from '../../services/SimpleMedRecDataService';
-import { UnifiedStorage } from '../../services/UnifiedStorage';
-import { CacheManager } from '../../utils/CacheManager';
+import SimpleDataService from '../../services/SimpleDataService';
 
-// Mock the dependencies
-vi.mock('../../services/UnifiedStorage');
-vi.mock('../../utils/CacheManager');
-vi.mock('../../utils/logger', () => ({
-  log: {
-    info: vi.fn(),
-    error: vi.fn(),
-    warn: vi.fn()
+vi.mock('../../services/SimpleDataService', () => ({
+  default: {
+    getPatients: vi.fn(),
+    getPatientById: vi.fn(),
+    savePatient: vi.fn(),
+    updatePatient: vi.fn(),
+    deletePatient: vi.fn(),
+    getAllAppointments: vi.fn(),
+    getAppointments: vi.fn(),
+    createAppointment: vi.fn(),
+    getAppointmentById: vi.fn(),
+    getAllPatients: vi.fn(),
+    getOperators: vi.fn(),
+    getStatistics: vi.fn(),
+    getAllInvoices: vi.fn(),
+    getTreatments: vi.fn(),
+    clearAllCaches: vi.fn()
   }
 }));
 
-describe('SimpleMedRecDataService', () => {
-  let dataService: SimpleMedRecDataService;
-  let mockStorage: vi.Mocked<UnifiedStorage>;
-  let mockCache: vi.Mocked<CacheManager>;
+vi.mock('../../services/SecurityService', () => ({
+  SecurityService: { logSecurityEvent: vi.fn() }
+}));
+
+describe('SimpleMedRecDataService compatibility facade', () => {
+  let service: SimpleMedRecDataService;
 
   beforeEach(() => {
     vi.clearAllMocks();
-
-    // Mock the singleton instance method instead of constructor
-    mockStorage = {
-      getPatients: vi.fn(),
-      storePatients: vi.fn(),
-      getAppointments: vi.fn(),
-      storeAppointments: vi.fn(),
-      getInvoices: vi.fn(),
-      storeInvoices: vi.fn(),
-      deleteInvoice: vi.fn(),
-      getInvoiceById: vi.fn(),
-      updateInvoice: vi.fn(),
-      getPatientById: vi.fn(),
-      getOperators: vi.fn(),
-      storeOperators: vi.fn(),
-      getTreatments: vi.fn(),
-      storeTreatments: vi.fn()
-    } as any;
-
-    mockCache = new CacheManager() as vi.Mocked<CacheManager>;
-
-    dataService = new SimpleMedRecDataService();
-    (dataService as any).storage = mockStorage;
-    (dataService as any).cache = mockCache;
+    service = new SimpleMedRecDataService();
   });
 
-  describe('getPatients', () => {
-    it('should return cached patients when available', async () => {
-      const cachedPatients = {
-        data: [{ id: 1, name: 'John Doe', age: 35, phone_number: '+1234567890' }],
-        total: 1,
-        page: 1,
-        pageSize: 20,
-        totalPages: 1,
-        hasNext: false,
-        hasPrev: false
-      };
-
-      mockCache.get.mockReturnValue(cachedPatients);
-
-      const result = await dataService.getPatients();
-
-      expect(result).toEqual(cachedPatients);
-      expect(mockCache.get).toHaveBeenCalledWith('patients_{"page":1,"pageSize":20}');
-      expect(mockStorage.getPatients).not.toHaveBeenCalled();
+  it('maps legacy patient pagination and search to the canonical service', async () => {
+    const patient = {
+      id: 1,
+      record_number: 'PT2026000001',
+      name: 'Jane Doe',
+      age: 32,
+      phone_number: '555-0100',
+      created_at: '2026-01-01T00:00:00.000Z'
+    };
+    vi.mocked(SimpleDataService.getPatients).mockResolvedValue({
+      data: [patient],
+      totalCount: 41,
+      currentPage: 2,
+      totalPages: 5,
+      hasNext: true,
+      hasPrevious: true
     });
 
-    it('should fetch patients from storage when not cached', async () => {
-      const patients = [{
-        id: 1,
-        name: 'John Doe',
-        age: 35,
-        phone_number: '+1234567890',
-        record_number: 'REC-123456',
-        created_at: '2024-01-01T00:00:00Z',
-        updated_at: '2024-01-01T00:00:00Z'
-      }];
-
-      mockCache.get.mockReturnValue(null);
-      mockStorage.getPatients.mockResolvedValue(patients);
-
-      const result = await dataService.getPatients();
-
-      expect(result).toEqual(patients);
-      expect(mockCache.get).toHaveBeenCalled();
-      expect(mockStorage.getPatients).toHaveBeenCalled();
-      expect(mockCache.set).toHaveBeenCalled();
+    const result = await service.getPatients({
+      page: 2,
+      pageSize: 10,
+      sortBy: 'name',
+      sortOrder: 'asc',
+      filter: { search: 'Jane' }
     });
 
-    it('should handle storage errors gracefully', async () => {
-      mockCache.get.mockReturnValue(null);
-      mockStorage.getPatients.mockRejectedValue(new Error('Storage error'));
-
-      await expect(dataService.getPatients()).rejects.toThrow(
-        'Failed to load patients. Please try again.'
-      );
+    expect(SimpleDataService.getPatients).toHaveBeenCalledWith({
+      page: 2,
+      limit: 10,
+      sortBy: 'name',
+      sortOrder: 'asc',
+      search: 'Jane',
+      filters: undefined
+    });
+    expect(result).toEqual({
+      data: [patient],
+      total: 41,
+      page: 2,
+      pageSize: 10,
+      totalPages: 5,
+      hasNext: true,
+      hasPrev: true
     });
   });
 
-  describe('createPatient', () => {
-    it('should create patient and invalidate caches', async () => {
-      const patientData = {
-        name: 'Jane Doe',
-        age: 30,
-        phone_number: '+1234567890',
-        record_number: 'REC-123457'
-      };
+  it('delegates appointment creation to the canonical service', async () => {
+    const appointment = {
+      id: 7,
+      patientName: 'Jane Doe',
+      patientId: 4,
+      operatorName: 'Dr. Smith',
+      operatorId: 2,
+      date: '2026-01-01T10:00:00.000Z',
+      vitalSigns: {
+        bloodPressure: '120/80',
+        respirationRate: 16,
+        heartRate: 70,
+        borgScale: 1
+      },
+      treatments: [],
+      totalPrice: 0,
+      created_at: '2026-01-01T10:00:00.000Z'
+    };
+    vi.mocked(SimpleDataService.createAppointment).mockResolvedValue(appointment);
 
-      const createdPatient = {
-        id: 2,
-        ...patientData,
-        created_at: '2024-01-01T00:00:00Z',
-        updated_at: '2024-01-01T00:00:00Z'
-      };
+    await expect(
+      service.createAppointment({
+        patientName: appointment.patientName,
+        patientId: appointment.patientId,
+        operatorName: appointment.operatorName,
+        operatorId: appointment.operatorId,
+        date: appointment.date,
+        vitalSigns: appointment.vitalSigns,
+        treatments: appointment.treatments,
+        totalPrice: appointment.totalPrice
+      })
+    ).resolves.toEqual(appointment);
 
-      mockStorage.storePatients.mockResolvedValue([createdPatient]);
-
-      const result = await dataService.createPatient(patientData);
-
-      expect(result).toEqual(createdPatient);
-      expect(mockStorage.storePatients).toHaveBeenCalledWith([createdPatient]);
-      expect(mockCache.invalidatePattern).toHaveBeenCalledWith('patients_*');
-    });
-  });
-
-  describe('searchPatients', () => {
-    it('should search patients with caching', async () => {
-      const searchQuery = 'John';
-      const searchResults = [{
-        id: 1,
-        name: 'John Doe',
-        age: 35,
-        phone_number: '+1234567890',
-        record_number: 'REC-123456',
-        created_at: '2024-01-01T00:00:00Z',
-        updated_at: '2024-01-01T00:00:00Z'
-      }];
-
-      mockCache.get.mockReturnValue(null);
-      mockStorage.getPatients.mockResolvedValue(searchResults);
-
-      const result = await dataService.searchPatients(searchQuery);
-
-      expect(result).toHaveLength(1);
-      expect(result[0].name).toBe('John Doe');
-      expect(mockCache.set).toHaveBeenCalled();
-    });
-  });
-
-  describe('getDashboardStats', () => {
-    it('should return cached dashboard stats when available', async () => {
-      const cachedStats = {
-        totalPatients: 100,
-        totalAppointments: 50,
-        todayAppointments: 5,
-        upcomingAppointments: 10,
-        treatmentStats: { 'Physical Therapy': 20 },
-        lastUpdated: new Date().toISOString()
-      };
-
-      mockCache.get.mockReturnValue(cachedStats);
-
-      const result = await dataService.getDashboardStats();
-
-      expect(result).toEqual(cachedStats);
-      expect(mockCache.get).toHaveBeenCalledWith('dashboard_stats');
-    });
-
-    it('should fetch and cache dashboard stats when not cached', async () => {
-      const patients = [{ id: 1, name: 'John Doe', age: 35, phone_number: '+1234567890' }];
-      const appointments = [{ id: 1, patientId: 1, date: '2024-01-01' }];
-
-      mockCache.get.mockReturnValue(null);
-      mockStorage.getPatients.mockResolvedValue(patients);
-      mockStorage.getAppointments.mockResolvedValue(appointments);
-
-      const result = await dataService.getDashboardStats();
-
-      expect(result.totalPatients).toBe(1);
-      expect(result.totalAppointments).toBe(1);
-      expect(mockCache.set).toHaveBeenCalled();
-    });
+    expect(SimpleDataService.createAppointment).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,5 +1,5 @@
-import { IndexedDBStorage } from '../utils/IndexedDBStorage';
 import { ChunkedDataRestore } from '../utils/ChunkedDataRestore';
+import { storage } from './UnifiedStorage';
 import {
   Patient,
   Invoice,
@@ -65,25 +65,7 @@ export type DataEntity =
 export class DataService {
   // Universal data retrieval - tries IndexedDB first, then localStorage
   static async getData(key: string): Promise<DataEntity[]> {
-    try {
-      // Try IndexedDB first
-      const indexedDBData = await IndexedDBStorage.getData(key);
-      if (indexedDBData && indexedDBData.length > 0) {
-        return indexedDBData;
-      }
-    } catch { // Error handled silently
-    }
-
-    // Fallback to localStorage (including chunked data)
-    try {
-      const localStorageData = ChunkedDataRestore.getDataFromStorage(key);
-      if (localStorageData && localStorageData.length > 0) {
-        return localStorageData;
-      }
-    } catch { // Error handled silently
-    }
-
-    return [];
+    return (await storage.retrieve(key)) as DataEntity[];
   }
 
   // Synchronous fallback for components that haven't been updated to async yet
@@ -198,14 +180,7 @@ export class DataService {
 
   // Save data (uses appropriate storage based on size)
   static async saveData(key: string, data: DataEntity[]): Promise<void> {
-    const dataSize = JSON.stringify(data).length;
-    const localStorageLimit = 5 * 1024 * 1024; // 5MB
-
-    if (dataSize > localStorageLimit) {
-      await IndexedDBStorage.saveData(key, data);
-    } else {
-      localStorage.setItem(key, JSON.stringify(data));
-    }
+    await storage.store(key, data);
   }
 
   // Get data with search and pagination for patients
@@ -396,33 +371,12 @@ export class DataService {
     ];
 
     for (const source of sources) {
-      try {
-        await IndexedDBStorage.getData(source);
-        ChunkedDataRestore.getDataFromStorage(source);
-      } catch { // Error handled silently
-    }
-    }
-
-    // Check IndexedDB storage info
-    try {
-      await IndexedDBStorage.getStorageInfo();
-    } catch { // Error handled silently
+      await storage.retrieve(source);
     }
   }
 
   // Clear all data (both IndexedDB and localStorage)
   static async clearAll(): Promise<void> {
-
-    await IndexedDBStorage.clearAll();
-
-    // Clear localStorage
-    const keysToKeep = ['currentUser', 'settings'];
-    const allKeys = Object.keys(localStorage);
-
-    allKeys.forEach(key => {
-      if (!keysToKeep.includes(key)) {
-        localStorage.removeItem(key);
-      }
-    });
+    await storage.clear();
   }
 }

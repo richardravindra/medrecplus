@@ -2,6 +2,7 @@ import { Patient, Invoice, Appointment, Operator, Treatment, CustomExamination }
 import { storage } from './UnifiedStorage';
 import { medicalCache, memoryManager } from '../utils/SimpleMemoryManager';
 import { log } from '../utils/logger';
+import { SecurityService } from './SecurityService';
 
 export interface QueryOptions {
   search?: string;
@@ -393,7 +394,7 @@ class SimpleDataService {
       // Debug logging removed - updated patients array before saving: ${patients.length}
 
       await storage.storePatients(patients);
-      // Debug logging removed - patients stored successfully
+      this.clearAllCaches();
 
       // Update cache
       if (newPatient.id) {
@@ -432,7 +433,7 @@ class SimpleDataService {
       patients[index] = updatedPatient;
       await storage.storePatients(patients);
 
-      // Update cache
+      this.clearAllCaches();
       medicalCache.setPatient(id.toString(), updatedPatient);
 
       // Clear relevant caches after update
@@ -463,7 +464,7 @@ class SimpleDataService {
 
       await storage.storePatients(filteredPatients);
 
-      // Remove from cache
+      this.clearAllCaches();
       medicalCache.delete('patients', id.toString());
 
       // Clear relevant caches after deletion
@@ -531,19 +532,22 @@ class SimpleDataService {
     }
   }
 
-  static async saveAppointment(appointment: Omit<Appointment, 'id'>): Promise<Appointment> {
+  static async saveAppointment(
+    appointment: Omit<Appointment, 'id' | 'created_at'> & Partial<Pick<Appointment, 'created_at'>>
+  ): Promise<Appointment> {
     try {
       const appointments = await storage.getAppointments();
       const maxId = appointments.length > 0 ? Math.max(...appointments.map(a => a.id || 0)) : 0;
       const newAppointment: Appointment = {
         ...(appointment as Appointment),
-        id: maxId + 1
+        id: maxId + 1,
+        created_at: appointment.created_at || new Date().toISOString()
       };
 
       appointments.push(newAppointment);
       await storage.storeAppointments(appointments);
 
-      // Clear relevant caches after creation
+      this.clearAllCaches();
       memoryManager.clearCache('search');
       memoryManager.delete('search', 'appointments_total_count');
 
@@ -553,6 +557,19 @@ class SimpleDataService {
       log.error('Failed to save appointment', { error }, 'SimpleDataService');
       throw error;
     }
+  }
+
+
+  static async createAppointment(
+    appointment: Omit<Appointment, 'id' | 'created_at'> & Partial<Pick<Appointment, 'created_at'>>
+  ): Promise<Appointment> {
+    const saved = await this.saveAppointment(appointment);
+    SecurityService.logSecurityEvent('appointment_created', {
+      appointmentId: saved.id,
+      patientId: saved.patientId,
+      timestamp: Date.now()
+    });
+    return saved;
   }
 
   static async deleteAppointment(id: number): Promise<boolean> {
@@ -569,47 +586,7 @@ class SimpleDataService {
       }
 
       await storage.storeAppointments(filteredAppointments);
-      // Debug logging removed - stored ${filteredAppointments.length} appointments after deletion
-
-      // Clear ALL caches aggressively after deletion
-
-      try {
-        memoryManager.clearCache('search');
-      } catch { // Error handled silently
-    }
-
-      try {
-        memoryManager.clearCache('default');
-      } catch { // Error handled silently
-    }
-
-      try {
-        memoryManager.delete('search', 'appointments_total_count');
-      } catch { // Error handled silently
-    }
-
-      // Also clear any appointment-related medical cache entries
-      try {
-        medicalCache.clearCache('all');
-      } catch { // Error handled silently
-    }
-
-      // Clear localStorage cache entries as well
-      const localStorageKeys = [
-        'appointments',
-        'appointments_total_count',
-        'appointments_search_',
-        'appointments_search',
-        'appointments_cache'
-      ];
-
-      localStorageKeys.forEach(key => {
-        try {
-          localStorage.removeItem(key);
-        } catch { // Error handled silently
-    }
-      });
-
+      this.clearAllCaches();
 
       log.info(
         'Appointment deleted successfully',
@@ -640,7 +617,7 @@ class SimpleDataService {
       appointments[index] = updatedAppointment;
       await storage.storeAppointments(appointments);
 
-      // Clear relevant caches after update
+      this.clearAllCaches();
       memoryManager.clearCache('search');
       memoryManager.delete('search', 'appointments_total_count');
 
@@ -700,7 +677,7 @@ class SimpleDataService {
       invoices.push(newInvoice);
       await storage.storeInvoices(invoices);
 
-      // Clear relevant caches after creation
+      this.clearAllCaches();
       memoryManager.clearCache('search');
       memoryManager.delete('search', 'invoices_total_count');
 
@@ -725,45 +702,7 @@ class SimpleDataService {
 
       await storage.storeInvoices(filteredInvoices);
 
-      // Clear ALL caches aggressively after deletion
-
-      try {
-        memoryManager.clearCache('search');
-      } catch { // Error handled silently
-    }
-
-      try {
-        memoryManager.clearCache('default');
-      } catch { // Error handled silently
-    }
-
-      try {
-        memoryManager.delete('search', 'invoices_total_count');
-      } catch { // Error handled silently
-    }
-
-      // Also clear any invoice-related medical cache entries
-      try {
-        medicalCache.clearCache('all');
-      } catch { // Error handled silently
-    }
-
-      // Clear localStorage cache entries as well
-      const localStorageKeys = [
-        'invoices',
-        'invoices_total_count',
-        'invoices_search_',
-        'invoices_search',
-        'invoices_cache'
-      ];
-
-      localStorageKeys.forEach(key => {
-        try {
-          localStorage.removeItem(key);
-        } catch { // Error handled silently
-    }
-      });
-
+      this.clearAllCaches();
 
       log.info(
         'Invoice deleted successfully',
@@ -791,7 +730,7 @@ class SimpleDataService {
       invoices[index] = updatedInvoice;
       await storage.storeInvoices(invoices);
 
-      // Clear relevant caches after update
+      this.clearAllCaches();
       memoryManager.clearCache('search');
       memoryManager.delete('search', 'invoices_total_count');
 
@@ -848,7 +787,7 @@ class SimpleDataService {
 
       await storage.storeOperators(operators);
 
-      // Update cache
+      this.clearAllCaches();
       medicalCache.setOperators(operators);
 
       log.info('Operator saved successfully', { id: savedOperator.id }, 'SimpleDataService');
@@ -894,45 +833,7 @@ class SimpleDataService {
 
       await storage.storeOperators(filteredOperators);
 
-      // Clear ALL caches aggressively after deletion
-
-      try {
-        memoryManager.clearCache('search');
-      } catch { // Error handled silently
-    }
-
-      try {
-        memoryManager.clearCache('default');
-      } catch { // Error handled silently
-    }
-
-      // Also clear any operator-related medical cache entries
-      try {
-        medicalCache.clearCache('all');
-      } catch { // Error handled silently
-    }
-
-      // Clear localStorage cache entries as well
-      const localStorageKeys = [
-        'operators',
-        'operators_search_',
-        'operators_search',
-        'operators_cache'
-      ];
-
-      localStorageKeys.forEach(key => {
-        try {
-          localStorage.removeItem(key);
-        } catch { // Error handled silently
-    }
-      });
-
-      // Clear medical cache as well
-      try {
-        medicalCache.clearCache('operators');
-      } catch { // Error handled silently
-    }
-
+      this.clearAllCaches();
 
       log.info(
         'Operator deleted successfully',
@@ -948,34 +849,7 @@ class SimpleDataService {
 
   // Clear operators cache method
   static async clearOperatorsCache(): Promise<void> {
-    try {
-
-      // Clear medical cache
-      medicalCache.clearCache('operators');
-
-      // Clear localStorage entries
-      const localStorageKeys = [
-        'operators',
-        'operators_search_',
-        'operators_search',
-        'operators_cache'
-      ];
-
-      localStorageKeys.forEach(key => {
-        try {
-          Object.keys(localStorage).forEach(localStorageKey => {
-            if (localStorageKey.includes(key)) {
-              localStorage.removeItem(localStorageKey);
-            }
-          });
-        } catch { // Error handled silently
-    }
-      });
-
-      log.info('Operators cache cleared', {}, 'SimpleDataService');
-    } catch (error) {
-      log.error('Failed to clear operators cache', { error }, 'SimpleDataService');
-    }
+    memoryManager.clearCache('static');
   }
 
   // Treatments
@@ -999,6 +873,7 @@ class SimpleDataService {
   static async saveTreatments(treatments: Treatment[]): Promise<void> {
     try {
       await storage.store('treatments', treatments);
+      memoryManager.clearCache('static');
       medicalCache.setTreatments(treatments);
       log.info('Treatments saved successfully', { count: treatments.length }, 'SimpleDataService');
     } catch (error) {
@@ -1108,38 +983,8 @@ class SimpleDataService {
 
   // Utility methods
   static async clearPatientsCache(): Promise<void> {
-    try {
-      // Clear all patient-related caches
-      memoryManager.clearCache('search');
-      memoryManager.delete('search', 'patients_total_count');
-      medicalCache.clearCache('patients');
-      medicalCache.clearCache('search');
-
-      // Clear localStorage entries related to patients
-      const localStorageKeys = [
-        'patients',
-        'patients_total_count',
-        'patients_search_',
-        'patients_search',
-        'patients_cache'
-      ];
-
-      localStorageKeys.forEach(key => {
-        try {
-          // Only clear keys that start with our patterns to avoid clearing unrelated data
-          Object.keys(localStorage).forEach(localStorageKey => {
-            if (localStorageKey.includes(key)) {
-              localStorage.removeItem(localStorageKey);
-            }
-          });
-        } catch { // Error handled silently
-    }
-      });
-
-      log.info('Patient caches cleared successfully', {}, 'SimpleDataService');
-    } catch (error) {
-      log.error('Failed to clear patient caches', { error }, 'SimpleDataService');
-    }
+    memoryManager.clearCache('patients');
+    memoryManager.clearCache('search');
   }
 
   // Debug method to check storage contents
@@ -1165,14 +1010,15 @@ class SimpleDataService {
     }
   }
 
+  static clearAllCaches(): void {
+    // All domain-specific cache helpers share this single manager.
+    memoryManager.clearAll();
+  }
+
   static async clearAllData(): Promise<void> {
     try {
       await storage.clear();
-      medicalCache.clearCache('patients');
-      medicalCache.clearCache('appointments');
-      medicalCache.clearCache('invoices');
-      medicalCache.clearCache('static');
-      medicalCache.clearCache('search');
+      this.clearAllCaches();
 
       log.info('All data cleared successfully', undefined, 'SimpleDataService');
     } catch (_error) {

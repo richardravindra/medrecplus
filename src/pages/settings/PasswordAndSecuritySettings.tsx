@@ -40,6 +40,15 @@ import {
 import { useSecurity } from '../../hooks/useSecurity';
 import { storage } from '../../services/UnifiedStorage';
 import { SecurityService } from '../../services/SecurityService';
+import {
+  calculatePasswordStrength,
+  getNewPasswordError,
+  getPasswordConfirmationError,
+  getSetupPasswordError,
+  getTimeoutColor,
+  getTimeoutSecurityLevel,
+  TIMEOUT_OPTIONS
+} from './security/passwordSecurityUtils';
 
 interface SecuritySettings {
   lockscreenTimeout: number;
@@ -167,33 +176,6 @@ const PasswordAndSecuritySettings: React.FC = () => {
     }
   };
 
-  const calculatePasswordStrength = (password: string) => {
-    const feedback: string[] = [];
-    let score = 0;
-
-    if (password.length >= 8) score += 20;
-    else feedback.push('At least 8 characters');
-
-    if (password.length >= 12) score += 20;
-    else feedback.push('12+ characters for stronger security');
-
-    if (/[A-Z]/.test(password)) score += 15;
-    else feedback.push('One uppercase letter');
-
-    if (/[a-z]/.test(password)) score += 15;
-    else feedback.push('One lowercase letter');
-
-    if (/[0-9]/.test(password)) score += 15;
-    else feedback.push('One number');
-
-    if (/[^A-Za-z0-9]/.test(password)) score += 15;
-    else feedback.push('One special character');
-
-    const color = score < 40 ? 'danger' : score < 70 ? 'warning' : 'success';
-
-    return { score, feedback, color };
-  };
-
   const passwordStrength = calculatePasswordStrength(newPassword);
 
   // Real-time validation functions
@@ -240,49 +222,16 @@ const PasswordAndSecuritySettings: React.FC = () => {
   };
 
   const validateNewPassword = (password: string) => {
-    if (!password) {
-      setNewPasswordError('');
-      return true; // Allow empty field while typing
-    }
-
-    if (password.length < 8) {
-      setNewPasswordError('Must be at least 8 characters');
-      return false;
-    }
-
-    if (!/[0-9]/.test(password)) {
-      setNewPasswordError('Must contain at least one number');
-      return false;
-    }
-
-    if (!/[a-zA-Z]/.test(password)) {
-      setNewPasswordError('Must contain at least one letter');
-      return false;
-    }
-
-    if (currentPassword === password) {
-      setNewPasswordError('Must be different from current password');
-      return false;
-    }
-
-    setNewPasswordError('');
-    return true;
+    const validationError = getNewPasswordError(password, currentPassword);
+    setNewPasswordError(validationError);
+    return validationError === '';
   };
 
   const validateConfirmPassword = (password: string, confirmPwd?: string) => {
-    const confirmPasswordValue = confirmPwd || password;
-    if (!confirmPasswordValue || !newPassword) {
-      setConfirmPasswordError('');
-      return true; // Allow empty fields while typing
-    }
-
-    if (confirmPasswordValue !== newPassword) {
-      setConfirmPasswordError('Passwords do not match');
-      return false;
-    }
-
-    setConfirmPasswordError('');
-    return true;
+    const confirmValue = confirmPwd || password;
+    const validationError = getPasswordConfirmationError(confirmValue, newPassword);
+    setConfirmPasswordError(validationError);
+    return validationError === '';
   };
 
   // Clear all validation errors when modal opens
@@ -298,54 +247,16 @@ const PasswordAndSecuritySettings: React.FC = () => {
   };
 
   const validateSetupPassword = (password: string) => {
-    if (!password) {
-      setSetupPasswordError('');
-      return true; // Allow empty field while typing
-    }
-
-    if (password.length < 8) {
-      setSetupPasswordError('Must be at least 8 characters');
-      return false;
-    }
-
-    if (!/[A-Z]/.test(password)) {
-      setSetupPasswordError('Must contain at least one uppercase letter');
-      return false;
-    }
-
-    if (!/[a-z]/.test(password)) {
-      setSetupPasswordError('Must contain at least one lowercase letter');
-      return false;
-    }
-
-    if (!/[0-9]/.test(password)) {
-      setSetupPasswordError('Must contain at least one number');
-      return false;
-    }
-
-    if (!/[^A-Za-z0-9]/.test(password)) {
-      setSetupPasswordError('Must contain at least one special character');
-      return false;
-    }
-
-    setSetupPasswordError('');
-    return true;
+    const validationError = getSetupPasswordError(password);
+    setSetupPasswordError(validationError);
+    return validationError === '';
   };
 
   const validateSetupConfirmPassword = (password: string, confirmPwd?: string) => {
-    const confirmPasswordValue = confirmPwd || password;
-    if (!confirmPasswordValue || !setupPassword) {
-      setSetupConfirmPasswordError('');
-      return true; // Allow empty fields while typing
-    }
-
-    if (confirmPasswordValue !== setupPassword) {
-      setSetupConfirmPasswordError('Passwords do not match');
-      return false;
-    }
-
-    setSetupConfirmPasswordError('');
-    return true;
+    const confirmValue = confirmPwd || password;
+    const validationError = getPasswordConfirmationError(confirmValue, setupPassword);
+    setSetupConfirmPasswordError(validationError);
+    return validationError === '';
   };
 
   const handleChangePassword = async () => {
@@ -500,29 +411,7 @@ const PasswordAndSecuritySettings: React.FC = () => {
     }
   };
 
-  const timeoutOptions = [
-    { value: 5, label: '5 minutes', description: 'Very secure' },
-    { value: 15, label: '15 minutes', description: 'Secure' },
-    { value: 30, label: '30 minutes', description: 'Balanced' },
-    { value: 60, label: '1 hour', description: 'Convenient' },
-    { value: 120, label: '2 hours', description: 'Less secure' },
-    { value: 180, label: '3 hours', description: 'Least secure' },
-    { value: 0, label: 'Never', description: 'Not recommended' }
-  ];
-
-  const getTimeoutColor = (minutes: number) => {
-    if (minutes === 0) return 'danger';
-    if (minutes <= 15) return 'success';
-    if (minutes <= 30) return 'warning';
-    return 'danger';
-  };
-
-  const getTimeoutSecurityLevel = (minutes: number) => {
-    if (minutes === 0) return '⚠️ Not Secure';
-    if (minutes <= 15) return '🔒 Very Secure';
-    if (minutes <= 30) return '🔐 Secure';
-    return '🔓 Less Secure';
-  };
+  const timeoutOptions = TIMEOUT_OPTIONS;
 
   const handleLockApp = () => {
     lockApp();

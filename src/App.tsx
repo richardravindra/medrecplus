@@ -1,4 +1,4 @@
-import { useState, useEffect, Suspense, lazy } from 'react';
+import { Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { CssVarsProvider, extendTheme } from '@mui/joy/styles';
 import CssBaseline from '@mui/joy/CssBaseline';
@@ -40,10 +40,6 @@ const CurrencySettings = lazy(() => import('./pages/settings/CurrencySettings'))
 const PasswordAndSecuritySettings = lazy(
   () => import('./pages/settings/PasswordAndSecuritySettings')
 );
-const EncryptionSetup = lazy(() =>
-  import('./pages/EncryptionSetup').then(module => ({ default: module.EncryptionSetup }))
-);
-
 // Loading fallback component
 const LazyLoadingFallback = () => (
   <Box
@@ -60,7 +56,6 @@ const LazyLoadingFallback = () => (
     <Box>Loading...</Box>
   </Box>
 );
-import { createSampleLogs } from './utils/sampleLogs';
 import { useSecurity } from './hooks/useSecurity';
 import { log } from './utils/logger';
 import './utils/IndexedDBDataGenerator';
@@ -198,44 +193,15 @@ const theme = extendTheme({
 });
 
 function AppContent() {
-  const { isLocked } = useSecurity();
-  // DEFINITIVE FIX: Start completely unlocked by default
-  const [isUnlocked, setIsUnlocked] = useState<boolean>(true);
-  const [isLoading, _setIsLoading] = useState(false);
+  const { isLocked, isSecurityReady } = useSecurity();
 
-  // Skip all encryption checking - app starts unlocked immediately
-  useEffect(() => {
-    // Initialize sample logs on app start
-    createSampleLogs();
-  }, []);
-
-  // Encryption check function removed - app starts unlocked by default
-
-  const handleUnlock = () => {
-    setIsUnlocked(true);
-    // Initialize sample logs after successful unlock
-    createSampleLogs();
-  };
-
-  if (isLoading) {
-    return (
-      <div
-        style={{
-          width: '100vw',
-          height: '100vh',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: '#0a0a0a'
-        }}
-      >
-        <h2>Loading...</h2>
-      </div>
-    );
+  if (!isSecurityReady) {
+    return <LazyLoadingFallback />;
   }
 
-  if (!isUnlocked) {
-    return <EncryptionSetup onUnlock={handleUnlock} />;
+  // Do not mount routes or load patient data until the database is unlocked.
+  if (isLocked) {
+    return <LockScreen />;
   }
 
   return (
@@ -250,7 +216,6 @@ function AppContent() {
       }}
     >
       <Router>
-        {isLocked && <LockScreen />}
         <PageTransition>
           <Suspense fallback={<LazyLoadingFallback />}>
             <Routes>

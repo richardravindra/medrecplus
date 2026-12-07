@@ -1,5 +1,4 @@
-// Simplified memory management for medical records app
-// Focuses on essential caching without over-engineering
+// Shared in-memory cache for all medical data and legacy cache facades.
 import { Patient, Appointment, Invoice, Operator, Treatment, CustomExamination } from '../types';
 
 interface CacheEntry<T> {
@@ -9,8 +8,8 @@ interface CacheEntry<T> {
 }
 
 interface SimpleCacheConfig {
-  ttl: number; // Time to live in milliseconds
-  maxSize: number; // Maximum number of entries
+  ttl: number;
+  maxSize: number;
 }
 
 class SimpleMemoryManager {
@@ -20,7 +19,6 @@ class SimpleMemoryManager {
   private cleanupInterval: number | null = null;
 
   private constructor() {
-    // Start periodic cleanup
     this.startCleanup();
   }
 
@@ -31,30 +29,23 @@ class SimpleMemoryManager {
     return SimpleMemoryManager.instance;
   }
 
-  // Configure a cache with essential settings only
   configureCache(name: string, config: SimpleCacheConfig): void {
     this.configs.set(name, config);
-
     if (!this.caches.has(name)) {
       this.caches.set(name, new Map());
     }
   }
 
-  // Store data in cache
   set<T>(cacheName: string, key: string, data: T): void {
     const cache = this.caches.get(cacheName);
     const config = this.configs.get(cacheName);
+    if (!cache || !config) return;
 
-    if (!cache || !config) {
-      return; // Cache not configured
-    }
-
-    // Remove oldest entries if at max size
-    if (cache.size >= config.maxSize) {
+    if (cache.has(key)) cache.delete(key);
+    while (cache.size >= config.maxSize && cache.size > 0) {
       const oldestKey = cache.keys().next().value;
-      if (oldestKey) {
-        cache.delete(oldestKey);
-      }
+      if (oldestKey === undefined) break;
+      cache.delete(oldestKey);
     }
 
     cache.set(key, {
@@ -64,19 +55,11 @@ class SimpleMemoryManager {
     });
   }
 
-  // Retrieve data from cache
   get<T>(cacheName: string, key: string): T | null {
     const cache = this.caches.get(cacheName);
-    if (!cache) {
-      return null;
-    }
+    const entry = cache?.get(key);
+    if (!cache || !entry) return null;
 
-    const entry = cache.get(key);
-    if (!entry) {
-      return null;
-    }
-
-    // Check if entry has expired
     if (Date.now() - entry.timestamp > entry.ttl) {
       cache.delete(key);
       return null;
@@ -85,126 +68,117 @@ class SimpleMemoryManager {
     return entry.data as T;
   }
 
-  // Check if key exists and is not expired
   has(cacheName: string, key: string): boolean {
-    const entry = this.get(cacheName, key);
-    return entry !== null;
+    return this.get(cacheName, key) !== null;
   }
 
-  // Remove specific entry
   delete(cacheName: string, key: string): boolean {
-    const cache = this.caches.get(cacheName);
-    if (!cache) {
-      return false;
-    }
-    return cache.delete(key);
+    return this.caches.get(cacheName)?.delete(key) ?? false;
   }
 
-  // Clear entire cache
+  invalidatePattern(cacheName: string, pattern: string): number {
+    const cache = this.caches.get(cacheName);
+    if (!cache) return 0;
+
+    const expression = new RegExp('^' + pattern.replace(/\*/g, '.*') + '$');
+    let deleted = 0;
+    for (const key of cache.keys()) {
+      if (expression.test(key)) {
+        cache.delete(key);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+
+  dump(cacheName: string): Array<{
+    key: string;
+    entry: { data: unknown; timestamp: number; ttl: number };
+  }> {
+    const cache = this.caches.get(cacheName);
+    if (!cache) return [];
+    return Array.from(cache.entries()).map(([key, entry]) => ({
+      key,
+      entry: { ...entry }
+    }));
+  }
+
+  getExpiredEntries(cacheName: string): string[] {
+    const now = Date.now();
+    return this.dump(cacheName)
+      .filter(({ entry }) => now - entry.timestamp > entry.ttl)
+      .map(({ key }) => key);
+  }
+
   clearCache(cacheName: string): void {
-    const cache = this.caches.get(cacheName);
-    if (cache) {
-      cache.clear();
-    }
+    this.caches.get(cacheName)?.clear();
   }
 
-  // Clear all caches
   clearAll(): void {
     for (const cache of this.caches.values()) {
       cache.clear();
     }
   }
 
-  // Get cache statistics
   getStats(): { [cacheName: string]: { size: number; maxSize: number } } {
     const stats: { [cacheName: string]: { size: number; maxSize: number } } = {};
-
     for (const [name, cache] of this.caches.entries()) {
-      const config = this.configs.get(name);
       stats[name] = {
         size: cache.size,
-        maxSize: config?.maxSize || 0
+        maxSize: this.configs.get(name)?.maxSize || 0
       };
     }
-
     return stats;
   }
 
-  // Force cleanup of expired entries
   cleanup(): void {
     const now = Date.now();
-
-    for (const [_cacheName, cache] of this.caches.entries()) {
+    for (const cache of this.caches.values()) {
       for (const [key, entry] of cache.entries()) {
-        if (now - entry.timestamp > entry.ttl) {
-          cache.delete(key);
-        }
+        if (now - entry.timestamp > entry.ttl) cache.delete(key);
       }
     }
   }
 
-  // Start periodic cleanup
   private startCleanup(): void {
-    if (this.cleanupInterval) {
-      clearInterval(this.cleanupInterval);
+    if (this.cleanupInterval !== null) {
+      window.clearInterval(this.cleanupInterval);
     }
-
-    // Cleanup every 5 minutes
-    this.cleanupInterval = window.setInterval(
-      () => {
-        this.cleanup();
-      },
-      5 * 60 * 1000
-    );
+    this.cleanupInterval = window.setInterval(() => this.cleanup(), 5 * 60 * 1000);
   }
 
-  // Stop cleanup interval
   stopCleanup(): void {
-    if (this.cleanupInterval) {
-      clearInterval(this.cleanupInterval);
+    if (this.cleanupInterval !== null) {
+      window.clearInterval(this.cleanupInterval);
       this.cleanupInterval = null;
     }
   }
 
-  // Get memory usage estimate
   getMemoryUsage(): { totalEntries: number; estimatedSizeBytes: number } {
     let totalEntries = 0;
-    let estimatedSize = 0;
-
+    let estimatedSizeBytes = 0;
     for (const cache of this.caches.values()) {
       totalEntries += cache.size;
-
-      // Rough estimation: each cache entry + key + overhead
-      estimatedSize += cache.size * 200; // Estimate 200 bytes per entry
+      estimatedSizeBytes += cache.size * 200;
     }
-
-    return {
-      totalEntries,
-      estimatedSizeBytes: estimatedSize
-    };
+    return { totalEntries, estimatedSizeBytes };
   }
 }
 
-// Export singleton instance
 export const memoryManager = SimpleMemoryManager.getInstance();
 
-// Convenience functions for common medical data types
 export const medicalCache = {
-  // Patient data (changes occasionally)
   setPatient: (id: string, patient: Patient) => memoryManager.set('patients', id, patient),
   getPatient: (id: string) => memoryManager.get('patients', id),
   delete: (cacheName: string, key: string) => memoryManager.delete(cacheName, key),
 
-  // Appointment data (changes more frequently)
   setAppointment: (id: string, appointment: Appointment) =>
     memoryManager.set('appointments', id, appointment),
   getAppointment: (id: string) => memoryManager.get('appointments', id),
 
-  // Invoice data (changes occasionally)
   setInvoice: (id: string, invoice: Invoice) => memoryManager.set('invoices', id, invoice),
   getInvoice: (id: string) => memoryManager.get('invoices', id),
 
-  // Static data (changes rarely)
   setOperators: (operators: Operator[]) => memoryManager.set('static', 'operators', operators),
   getOperators: () => memoryManager.get('static', 'operators'),
 
@@ -216,46 +190,19 @@ export const medicalCache = {
   getCustomExaminations: () => memoryManager.get('static', 'customExaminations'),
   clearCustomExaminations: () => memoryManager.clearCache('static'),
 
-  // Search results (very temporary)
   setSearchResults: (query: string, results: unknown[]) =>
     memoryManager.set('search', query, results),
   getSearchResults: (query: string) => memoryManager.get('search', query),
 
-  // Cache management
   clearCache: (cacheName: string) => memoryManager.clearCache(cacheName)
 };
 
-// Initialize default cache configurations
 export const initializeMedicalCaches = (): void => {
-  // Patient cache - 15 minutes TTL, max 100 patients
-  memoryManager.configureCache('patients', {
-    ttl: 15 * 60 * 1000,
-    maxSize: 100
-  });
-
-  // Appointment cache - 5 minutes TTL, max 200 appointments
-  memoryManager.configureCache('appointments', {
-    ttl: 5 * 60 * 1000,
-    maxSize: 200
-  });
-
-  // Invoice cache - 20 minutes TTL, max 150 invoices
-  memoryManager.configureCache('invoices', {
-    ttl: 20 * 60 * 1000,
-    maxSize: 150
-  });
-
-  // Static data cache - 1 hour TTL, max 50 items
-  memoryManager.configureCache('static', {
-    ttl: 60 * 60 * 1000,
-    maxSize: 50
-  });
-
-  // Search cache - 2 minutes TTL, max 30 searches
-  memoryManager.configureCache('search', {
-    ttl: 2 * 60 * 1000,
-    maxSize: 30
-  });
+  memoryManager.configureCache('patients', { ttl: 15 * 60 * 1000, maxSize: 100 });
+  memoryManager.configureCache('appointments', { ttl: 5 * 60 * 1000, maxSize: 200 });
+  memoryManager.configureCache('invoices', { ttl: 20 * 60 * 1000, maxSize: 150 });
+  memoryManager.configureCache('static', { ttl: 60 * 60 * 1000, maxSize: 50 });
+  memoryManager.configureCache('search', { ttl: 2 * 60 * 1000, maxSize: 30 });
 };
 
 export default memoryManager;

@@ -1,5 +1,6 @@
 import { Patient, Invoice, Appointment, Operator, Treatment, CustomExamination } from '../types';
 import { log } from '../utils/logger';
+import { TauriSqliteStorageAdapter } from './storage/TauriSqliteStorageAdapter';
 
 // Type for any data entity
 export type DataEntity =
@@ -65,7 +66,7 @@ export interface CurrencySettings {
 
 // Storage configuration
 interface StorageConfig {
-  preferredStorage: 'indexeddb' | 'localstorage';
+  preferredStorage: 'sqlite' | 'indexeddb' | 'localstorage';
   enableFallback: boolean;
   chunkThreshold: number; // Size in bytes
 }
@@ -74,15 +75,17 @@ class UnifiedStorage {
   private static instance: UnifiedStorage;
   private config: StorageConfig;
   private isIndexedDBAvailable: boolean = false;
+  private initialization: Promise<void>;
+  private readonly sqliteAdapter = new TauriSqliteStorageAdapter();
 
   private constructor() {
     this.config = {
-      preferredStorage: 'indexeddb',
+      preferredStorage: this.isTauriEnvironment() ? 'sqlite' : 'indexeddb',
       enableFallback: true,
       chunkThreshold: 1024 * 1024 // 1MB
     };
 
-    this.checkIndexedDBAvailability();
+    this.initialization = this.checkIndexedDBAvailability();
   }
 
   static getInstance(): UnifiedStorage {
@@ -92,9 +95,18 @@ class UnifiedStorage {
     return UnifiedStorage.instance;
   }
 
+  private isTauriEnvironment(): boolean {
+    return typeof window !== 'undefined' && '__TAURI__' in window;
+  }
+
   private async checkIndexedDBAvailability(): Promise<void> {
+    // Native builds use the shared SQLite database through Tauri commands.
+    if (this.isTauriEnvironment()) {
+      this.config.preferredStorage = 'sqlite';
+      return;
+    }
     try {
-      if ('indexedDB' in window) {
+      if (typeof indexedDB !== 'undefined') {
         const testDB = await this.openDatabase('test-availability');
         if (testDB) {
           testDB.close();
@@ -141,41 +153,71 @@ class UnifiedStorage {
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(['data'], 'readwrite');
       const store = transaction.objectStore('data');
-      const request = store.put(data, key);
+      store.put(data, key);
 
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve();
-      transaction.oncomplete = () => db.close();
+      transaction.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+
+      transaction.onerror = () => {
+        const error = transaction.error || new Error('IndexedDB write failed');
+        db.close();
+        reject(error);
+      };
+
+      transaction.onabort = () => {
+        const error = transaction.error || new Error('IndexedDB write transaction aborted');
+        db.close();
+        reject(error);
+      };
     });
   }
 
-  private async retrieveFromIndexedDB(key: string): Promise<DataEntity[]> {
+  private async retrieveFromIndexedDB(
+    key: string
+  ): Promise<{ found: boolean; data: DataEntity[] }> {
     if (!this.isIndexedDBAvailable) {
       throw new Error('IndexedDB not available');
     }
 
     const db = await this.openDatabase('medrec-storage');
-    if (!db) return [];
+    if (!db) return { found: false, data: [] };
 
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
       const transaction = db.transaction(['data'], 'readonly');
       const store = transaction.objectStore('data');
       const request = store.get(key);
 
       request.onerror = () => {
-        log.error('IndexedDB retrieval failed', { error: request.error }, 'UnifiedStorage');
-        resolve([]);
-      };
-      request.onsuccess = () => {
-        const data = request.result || [];
+        const error = request.error || new Error('IndexedDB retrieval failed');
         db.close();
-        resolve(data);
+        reject(error);
+      };
+
+      request.onsuccess = () => {
+        const result = request.result;
+        db.close();
+
+        if (result === undefined) {
+          resolve({ found: false, data: [] });
+          return;
+        }
+
+        resolve({ found: true, data: result as DataEntity[] });
+      };
+
+      transaction.onabort = () => {
+        db.close();
+        reject(transaction.error || new Error('IndexedDB read transaction aborted'));
       };
     });
   }
 
   private storeInLocalStorage(key: string, data: DataEntity[]): void {
     try {
+      // Remove stale direct or chunked values before replacing the record.
+      this.removeFromLocalStorage(key);
       const serialized = JSON.stringify(data);
       const size = new Blob([serialized]).size;
 
@@ -289,6 +331,8 @@ class UnifiedStorage {
 
   // Public API
   async store(key: string, data: DataEntity[]): Promise<void> {
+    await this.initialization;
+
     if (!data) {
       log.debug('No data to store', { key }, 'UnifiedStorage');
       return;
@@ -300,6 +344,12 @@ class UnifiedStorage {
     }
 
     try {
+      if (this.config.preferredStorage === 'sqlite') {
+        await this.sqliteAdapter.set(key, JSON.stringify(data));
+        log.debug(`Stored ${data.length} items in SQLite`, { key }, 'UnifiedStorage');
+        return;
+      }
+
       if (this.config.preferredStorage === 'indexeddb' && this.isIndexedDBAvailable) {
         await this.storeInIndexedDB(key, data);
         log.debug(`Stored ${data.length} items in IndexedDB`, { key }, 'UnifiedStorage');
@@ -308,6 +358,12 @@ class UnifiedStorage {
       }
     } catch (err) {
       log.error('Storage failed', { error: err, key }, 'UnifiedStorage');
+
+      // A native persistence failure must not silently write medical records
+      // into the WebView's localStorage.
+      if (this.config.preferredStorage === 'sqlite') {
+        throw err;
+      }
 
       // Try fallback if enabled
       if (this.config.enableFallback) {
@@ -330,24 +386,45 @@ class UnifiedStorage {
   }
 
   async retrieve(key: string): Promise<DataEntity[]> {
+    await this.initialization;
+
     try {
+      if (this.config.preferredStorage === 'sqlite') {
+        const serialized = await this.sqliteAdapter.get(key);
+        if (serialized === null) {
+          return [];
+        }
+
+        const data: unknown = JSON.parse(serialized);
+        if (!Array.isArray(data)) {
+          throw new Error(`Invalid stored collection for key: ${key}`);
+        }
+        return data as DataEntity[];
+      }
+
       if (this.config.preferredStorage === 'indexeddb' && this.isIndexedDBAvailable) {
-        const data = await this.retrieveFromIndexedDB(key);
-        if (data && data.length > 0) {
-          log.debug(`Retrieved ${data.length} items from IndexedDB`, { key }, 'UnifiedStorage');
-          return data;
+        try {
+          const result = await this.retrieveFromIndexedDB(key);
+
+          // An existing empty array is authoritative data, not a cache miss.
+          if (result.found) {
+            log.debug(`Retrieved ${result.data.length} items from IndexedDB`, { key }, 'UnifiedStorage');
+            return result.data;
+          }
+        } catch (error) {
+          log.warn('IndexedDB retrieval failed; falling back to localStorage', { error, key }, 'UnifiedStorage');
         }
       }
 
-      // Fallback to localStorage
+      // Used for legacy data migration and when IndexedDB is unavailable.
       const data = this.retrieveFromLocalStorage(key);
-      if (data && data.length > 0) {
+      if (data.length > 0) {
         log.debug(`Retrieved ${data.length} items from localStorage`, { key }, 'UnifiedStorage');
-        return data;
+      } else {
+        log.debug('No data found', { key }, 'UnifiedStorage');
       }
 
-      log.debug('No data found', { key }, 'UnifiedStorage');
-      return [];
+      return data;
     } catch (err) {
       log.error('Retrieval failed', { error: err, key }, 'UnifiedStorage');
       return [];
@@ -355,7 +432,14 @@ class UnifiedStorage {
   }
 
   async remove(key: string): Promise<void> {
+    await this.initialization;
+
     try {
+      if (this.config.preferredStorage === 'sqlite') {
+        await this.sqliteAdapter.delete(key);
+        return;
+      }
+
       await this.removeFromIndexedDB(key);
       this.removeFromLocalStorage(key);
       log.debug(`Removed data for key: ${key}`, { key }, 'UnifiedStorage');
@@ -365,7 +449,15 @@ class UnifiedStorage {
   }
 
   async clear(): Promise<void> {
+    await this.initialization;
+
     try {
+      if (this.config.preferredStorage === 'sqlite') {
+        await this.sqliteAdapter.clear();
+        log.debug('SQLite application storage cleared', undefined, 'UnifiedStorage');
+        return;
+      }
+
       // Clear IndexedDB
       if (this.isIndexedDBAvailable) {
         const db = await this.openDatabase('medrec-storage');
