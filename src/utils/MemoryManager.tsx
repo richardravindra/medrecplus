@@ -30,7 +30,7 @@ export class MemoryManager {
     } = {}
   ): void {
     memoryManager.configureCache(cacheName, {
-      ttl: options.ttl,
+      ttl: options.ttl ?? 5 * 60 * 1000,
       // The canonical manager bounds entry counts, not serialized byte sizes.
       maxSize: options.maxItems ?? 1000
     });

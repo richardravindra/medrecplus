@@ -210,7 +210,7 @@ const ReportsOptimized: React.FC = () => {
 
   // Optimized patient search
   const filteredPatients = useMemo(
-    () => searchIndexedPatients(debouncedSearchTerm, patients, patientIndex),
+    () => searchIndexedPatients(debouncedSearchTerm, patientIndex),
     [debouncedSearchTerm, patients, patientIndex]
   );
 

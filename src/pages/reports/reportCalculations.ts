@@ -139,7 +139,6 @@ export function buildPatientSearchIndex(patients: Patient[]): Map<string, Patien
 
 export function searchIndexedPatients(
   searchTerm: string,
-  patients: Patient[],
   patientIndex: Map<string, Patient[]>,
   limit = 50
 ): Patient[] {

@@ -33,13 +33,9 @@ export const SecurityProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         let isEncrypted = false;
 
         if (typeof window !== 'undefined' && '__TAURI__' in window) {
-          // In Tauri app, check backend encryption status
-          try {
-            isEncrypted = await invoke<boolean>('is_database_encrypted');
-          } catch (error) {
-            // Do not assume an inaccessible database is unencrypted.
-            throw error;
-          }
+          // In Tauri app, check backend encryption status. Let failures reach
+          // the outer handler so the app fails closed.
+          isEncrypted = await invoke<boolean>('is_database_encrypted');
         } else {
           // In web browser, check if encryption is set up in storage
           const encryptionSetup = await storage.getEncryptionSetup();

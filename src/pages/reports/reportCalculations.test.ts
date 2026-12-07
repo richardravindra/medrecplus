@@ -86,10 +86,10 @@ describe('reportCalculations', () => {
     ] as Patient[];
     const index = buildPatientSearchIndex(patients);
 
-    expect(searchIndexedPatients('alice', patients, index)).toEqual([patients[0]]);
-    expect(searchIndexedPatients('smith', patients, index)).toEqual([patients[0]]);
-    expect(searchIndexedPatients('PT20260002', patients, index)).toEqual([patients[1]]);
-    expect(searchIndexedPatients('jones', patients, index)).toEqual([patients[1]]);
-    expect(searchIndexedPatients('', patients, index)).toEqual([]);
+    expect(searchIndexedPatients('alice', index)).toEqual([patients[0]]);
+    expect(searchIndexedPatients('smith', index)).toEqual([patients[0]]);
+    expect(searchIndexedPatients('PT20260002', index)).toEqual([patients[1]]);
+    expect(searchIndexedPatients('jones', index)).toEqual([patients[1]]);
+    expect(searchIndexedPatients('', index)).toEqual([]);
   });
 });
