@@ -16,6 +16,7 @@ export const SecurityProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     lockoutTime: null
   });
   const [encryptionEnabled, setEncryptionEnabled] = useState<boolean>(true);
+  const [isSecurityReady, setIsSecurityReady] = useState(false);
 
   // Refs for debouncing
   const activityTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -79,6 +80,8 @@ export const SecurityProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           failedAttempts: 0,
           lockoutTime: null
         }));
+      } finally {
+        setIsSecurityReady(true);
       }
     };
 
@@ -299,6 +302,7 @@ export const SecurityProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const value: SecurityContextType = {
+    isSecurityReady,
     isLocked: securityState.isLocked && encryptionEnabled, // Only show as locked if encryption is enabled
     failedAttempts: securityState.failedAttempts,
     lockoutTime: securityState.lockoutTime,

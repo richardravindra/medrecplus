@@ -193,7 +193,11 @@ const theme = extendTheme({
 });
 
 function AppContent() {
-  const { isLocked } = useSecurity();
+  const { isLocked, isSecurityReady } = useSecurity();
+
+  if (!isSecurityReady) {
+    return <LazyLoadingFallback />;
+  }
 
   return (
     <SimplePerformanceOptimizer
