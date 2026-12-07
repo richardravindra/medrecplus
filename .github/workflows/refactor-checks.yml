@@ -41,7 +41,9 @@ jobs:
         run: npm test -- --run
 
       - name: Lint
+        if: always()
         run: npm run lint
 
       - name: Build frontend
+        if: always()
         run: npm run build
