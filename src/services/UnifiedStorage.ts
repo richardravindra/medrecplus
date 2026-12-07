@@ -1,5 +1,6 @@
 import { Patient, Invoice, Appointment, Operator, Treatment, CustomExamination } from '../types';
 import { log } from '../utils/logger';
+import { TauriSqliteStorageAdapter } from './storage/TauriSqliteStorageAdapter';
 
 // Type for any data entity
 export type DataEntity =
@@ -65,7 +66,7 @@ export interface CurrencySettings {
 
 // Storage configuration
 interface StorageConfig {
-  preferredStorage: 'indexeddb' | 'localstorage';
+  preferredStorage: 'sqlite' | 'indexeddb' | 'localstorage';
   enableFallback: boolean;
   chunkThreshold: number; // Size in bytes
 }
@@ -75,10 +76,11 @@ class UnifiedStorage {
   private config: StorageConfig;
   private isIndexedDBAvailable: boolean = false;
   private initialization: Promise<void>;
+  private readonly sqliteAdapter = new TauriSqliteStorageAdapter();
 
   private constructor() {
     this.config = {
-      preferredStorage: 'indexeddb',
+      preferredStorage: this.isTauriEnvironment() ? 'sqlite' : 'indexeddb',
       enableFallback: true,
       chunkThreshold: 1024 * 1024 // 1MB
     };
@@ -93,7 +95,16 @@ class UnifiedStorage {
     return UnifiedStorage.instance;
   }
 
+  private isTauriEnvironment(): boolean {
+    return typeof window !== 'undefined' && '__TAURI__' in window;
+  }
+
   private async checkIndexedDBAvailability(): Promise<void> {
+    // Native builds use the shared SQLite database through Tauri commands.
+    if (this.isTauriEnvironment()) {
+      this.config.preferredStorage = 'sqlite';
+      return;
+    }
     try {
       if (typeof indexedDB !== 'undefined') {
         const testDB = await this.openDatabase('test-availability');
@@ -333,6 +344,12 @@ class UnifiedStorage {
     }
 
     try {
+      if (this.config.preferredStorage === 'sqlite') {
+        await this.sqliteAdapter.set(key, JSON.stringify(data));
+        log.debug(`Stored ${data.length} items in SQLite`, { key }, 'UnifiedStorage');
+        return;
+      }
+
       if (this.config.preferredStorage === 'indexeddb' && this.isIndexedDBAvailable) {
         await this.storeInIndexedDB(key, data);
         log.debug(`Stored ${data.length} items in IndexedDB`, { key }, 'UnifiedStorage');
@@ -341,6 +358,12 @@ class UnifiedStorage {
       }
     } catch (err) {
       log.error('Storage failed', { error: err, key }, 'UnifiedStorage');
+
+      // A native persistence failure must not silently write medical records
+      // into the WebView's localStorage.
+      if (this.config.preferredStorage === 'sqlite') {
+        throw err;
+      }
 
       // Try fallback if enabled
       if (this.config.enableFallback) {
@@ -366,6 +389,19 @@ class UnifiedStorage {
     await this.initialization;
 
     try {
+      if (this.config.preferredStorage === 'sqlite') {
+        const serialized = await this.sqliteAdapter.get(key);
+        if (serialized === null) {
+          return [];
+        }
+
+        const data: unknown = JSON.parse(serialized);
+        if (!Array.isArray(data)) {
+          throw new Error(`Invalid stored collection for key: ${key}`);
+        }
+        return data as DataEntity[];
+      }
+
       if (this.config.preferredStorage === 'indexeddb' && this.isIndexedDBAvailable) {
         try {
           const result = await this.retrieveFromIndexedDB(key);
@@ -399,6 +435,11 @@ class UnifiedStorage {
     await this.initialization;
 
     try {
+      if (this.config.preferredStorage === 'sqlite') {
+        await this.sqliteAdapter.delete(key);
+        return;
+      }
+
       await this.removeFromIndexedDB(key);
       this.removeFromLocalStorage(key);
       log.debug(`Removed data for key: ${key}`, { key }, 'UnifiedStorage');
@@ -411,6 +452,12 @@ class UnifiedStorage {
     await this.initialization;
 
     try {
+      if (this.config.preferredStorage === 'sqlite') {
+        await this.sqliteAdapter.clear();
+        log.debug('SQLite application storage cleared', undefined, 'UnifiedStorage');
+        return;
+      }
+
       // Clear IndexedDB
       if (this.isIndexedDBAvailable) {
         const db = await this.openDatabase('medrec-storage');

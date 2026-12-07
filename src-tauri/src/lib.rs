@@ -109,6 +109,64 @@ async fn delete_patient(id: i32, state: State<'_, AppState>) -> Result<String, S
     Ok("Patient deleted successfully".to_string())
 }
 
+fn ensure_app_storage_table(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS app_storage (
+            key TEXT PRIMARY KEY NOT NULL,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );"
+    )
+}
+
+#[tauri::command]
+async fn storage_get(key: String, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    match db.query_row(
+        "SELECT value FROM app_storage WHERE key = ?1",
+        [&key],
+        |row| row.get::<_, String>(0),
+    ) {
+        Ok(value) => Ok(Some(value)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[tauri::command]
+async fn storage_set(key: String, value: String, state: State<'_, AppState>) -> Result<(), String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    ensure_app_storage_table(&db).map_err(|error| error.to_string())?;
+    db.execute(
+        "INSERT INTO app_storage (key, value, updated_at)
+         VALUES (?1, ?2, CURRENT_TIMESTAMP)
+         ON CONFLICT(key) DO UPDATE SET
+           value = excluded.value,
+           updated_at = CURRENT_TIMESTAMP",
+        params![key, value],
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn storage_delete(key: String, state: State<'_, AppState>) -> Result<(), String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    ensure_app_storage_table(&db).map_err(|error| error.to_string())?;
+    db.execute("DELETE FROM app_storage WHERE key = ?1", [&key])
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn storage_clear(state: State<'_, AppState>) -> Result<(), String> {
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+    ensure_app_storage_table(&db).map_err(|error| error.to_string())?;
+    db.execute("DELETE FROM app_storage", [])
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 async fn generate_record_number(state: State<'_, AppState>) -> Result<String, String> {
     let db = state.db.lock().unwrap();
@@ -181,6 +239,8 @@ async fn setup_encryption(password: String, state: State<'_, AppState>) -> Resul
         let db = state.db.lock().unwrap();
         setup_encrypted_connection(&*db, &key)
             .map_err(|e| format!("Failed to setup encryption: {}", e))?;
+        ensure_app_storage_table(&db)
+            .map_err(|e| format!("Failed to initialize application storage: {}", e))?;
     }
 
     // Store encryption manager in state
@@ -216,6 +276,8 @@ async fn unlock_database(password: String, state: State<'_, AppState>) -> Result
         let db = state.db.lock().unwrap();
         setup_encrypted_connection(&*db, &key)
             .map_err(|_e| "Invalid password or corrupted database".to_string())?;
+        ensure_app_storage_table(&db)
+            .map_err(|e| format!("Failed to initialize application storage: {}", e))?;
     }
 
     // Store encryption manager in state
@@ -375,6 +437,8 @@ fn init_database() -> Result<Connection> {
         e
     })?;
 
+    ensure_app_storage_table(&conn)?;
+
     println!("Database initialized successfully at: {}", db_path);
     Ok(conn)
 }
@@ -414,6 +478,10 @@ pub async fn main() {
         eprintln!("Failed to create patients table: {}", e);
     }
 
+    if let Err(error) = ensure_app_storage_table(&conn) {
+        eprintln!("Failed to initialize application storage table: {}", error);
+    }
+
     let app_state = AppState {
         db: Arc::new(Mutex::new(conn)),
         encryption_manager: Arc::new(Mutex::new(None)),
@@ -429,6 +497,10 @@ pub async fn main() {
             update_patient,
             delete_patient,
             generate_record_number,
+            storage_get,
+            storage_set,
+            storage_delete,
+            storage_clear,
             print_invoice,
             setup_encryption,
             unlock_database,

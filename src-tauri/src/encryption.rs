@@ -1,6 +1,6 @@
 use argon2::{Argon2, PasswordHasher};
 use argon2::password_hash::{rand_core::OsRng, SaltString};
-use rusqlite::{Connection, Result};
+use rusqlite::{params, Connection, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -104,18 +104,13 @@ pub fn setup_encrypted_connection(conn: &Connection, key: &[u8]) -> Result<()> {
 // }
 
 pub fn migrate_to_encrypted(
-    _unencrypted_conn: &Connection,
+    unencrypted_conn: &Connection,
     encrypted_path: &str,
     key: &[u8],
 ) -> Result<Connection> {
-    // Create new encrypted database
     let encrypted_conn = Connection::open(encrypted_path)?;
-
-    // Setup encryption on new database
     setup_encrypted_connection(&encrypted_conn, key)?;
 
-    // Copy schema and data
-    // This is a simplified version - in production, you'd want to handle all tables
     encrypted_conn.execute_batch(
         "BEGIN IMMEDIATE;
 
@@ -130,13 +125,72 @@ pub fn migrate_to_encrypted(
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
 
-        INSERT INTO patients (id, record_number, name, age, address, phone_number, initial_diagnosis, created_at)
-        SELECT id, record_number, name, age, address, phone_number, initial_diagnosis, created_at
-        FROM patients;
-
-        COMMIT;"
+        CREATE TABLE IF NOT EXISTS app_storage (
+            key TEXT PRIMARY KEY NOT NULL,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );"
     )?;
 
+    {
+        let mut statement = unencrypted_conn.prepare(
+            "SELECT id, record_number, name, age, address, phone_number, initial_diagnosis, created_at
+             FROM patients"
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, Option<String>>(7)?,
+            ))
+        })?;
+
+        for row in rows {
+            let (id, record_number, name, age, address, phone_number, initial_diagnosis, created_at) = row?;
+            encrypted_conn.execute(
+                "INSERT INTO patients
+                 (id, record_number, name, age, address, phone_number, initial_diagnosis, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![id, record_number, name, age, address, phone_number, initial_diagnosis, created_at],
+            )?;
+        }
+    }
+
+    let has_app_storage: bool = unencrypted_conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_storage'
+         )",
+        [],
+        |row| row.get(0),
+    )?;
+
+    if has_app_storage {
+        let mut statement = unencrypted_conn.prepare(
+            "SELECT key, value, updated_at FROM app_storage"
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+
+        for row in rows {
+            let (key, value, updated_at) = row?;
+            encrypted_conn.execute(
+                "INSERT INTO app_storage (key, value, updated_at) VALUES (?1, ?2, ?3)",
+                params![key, value, updated_at],
+            )?;
+        }
+    }
+
+    encrypted_conn.execute_batch("COMMIT;")?;
     Ok(encrypted_conn)
 }
 
