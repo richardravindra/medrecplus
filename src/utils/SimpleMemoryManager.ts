@@ -104,10 +104,42 @@ class SimpleMemoryManager {
     const cache = this.caches.get(cacheName);
     if (!cache) return 0;
 
-    const expression = new RegExp(
-      `^${pattern
-        .split('*')
-        .map(part => part.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\  // Remove specific entry
+    const escapedPattern = pattern
+      .split('*')
+      .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('.*');
+    const expression = new RegExp('^' + escapedPattern + '$');
+    let deleted = 0;
+
+    for (const key of cache.keys()) {
+      if (expression.test(key)) {
+        cache.delete(key);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+
+  dump(cacheName: string): Array<{
+    key: string;
+    entry: { data: unknown; timestamp: number; ttl: number };
+  }> {
+    const cache = this.caches.get(cacheName);
+    if (!cache) return [];
+    return Array.from(cache.entries()).map(([key, entry]) => ({
+      key,
+      entry: { ...entry }
+    }));
+  }
+
+  getExpiredEntries(cacheName: string): string[] {
+    const now = Date.now();
+    return this.dump(cacheName)
+      .filter(({ entry }) => now - entry.timestamp > entry.ttl)
+      .map(({ key }) => key);
+  }
+
+  // Remove specific entry
   delete(cacheName: string, key: string): boolean {
     const cache = this.caches.get(cacheName);
     if (!cache) {
