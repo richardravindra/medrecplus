@@ -20,6 +20,17 @@ import ModalDialog from '@mui/joy/ModalDialog';
 import ModalClose from '@mui/joy/ModalClose';
 import { AlertDialog } from '../components/ConfirmDialog';
 import { useAlertDialog } from '../hooks/useDialog';
+import { useDebounce } from '../hooks/usePerformanceOptimization';
+import SimpleDataService from '../services/SimpleDataService';
+import {
+  aggregateOperatorReports,
+  buildPatientSearchIndex,
+  filterReportCollections,
+  searchIndexedPatients,
+  type CachedReportData,
+  type ReportData,
+  type ReportFilters
+} from './reports/reportCalculations';
 import Divider from '@mui/joy/Divider';
 import Table from '@mui/joy/Table';
 import Input from '@mui/joy/Input';
@@ -34,27 +45,9 @@ import {
   ResponsiveContainer
 } from 'recharts';
 import * as XLSX from 'xlsx';
-import { storage } from '../services/UnifiedStorage';
 import { Patient, Appointment, Invoice, Operator } from '../types';
 import { log } from '../utils/logger';
 import { formatCurrencyWhole } from '../utils/currencyUtils';
-
-// Debounce hook for search optimization
-function useDebounce<T>(value: T, delay: number): T {
-  const [debouncedValue, setDebouncedValue] = useState<T>(value);
-
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedValue(value);
-    }, delay);
-
-    return () => {
-      clearTimeout(handler);
-    };
-  }, [value, delay]);
-
-  return debouncedValue;
-}
 
 interface VitalSignsData {
   date: string;
@@ -62,22 +55,6 @@ interface VitalSignsData {
   heartRate: number;
   respirationRate: number;
   borgScale: number;
-}
-
-interface ReportData {
-  operatorId: number;
-  operatorName: string;
-  appointmentCount: number;
-  invoiceCount: number;
-  revenue: number;
-}
-
-interface FilterOptions {
-  year: string;
-  month: string;
-  operators: number[];
-  limit?: number;
-  offset?: number;
 }
 
 const ReportsOptimized: React.FC = () => {
@@ -117,181 +94,54 @@ const ReportsOptimized: React.FC = () => {
   const [loadingInvoices, setLoadingInvoices] = useState(false);
 
   // Cache for filtered data
-  interface CachedData {
-    appointments: Appointment[];
-    invoices: Invoice[];
-    totalAppointments: number;
-    totalInvoices: number;
-  }
-
-  const dataCache = useRef<Map<string, CachedData>>(new Map());
+  const dataCache = useRef<Map<string, CachedReportData>>(new Map());
 
   // Create cache key for filters
-  const getCacheKey = (filters: FilterOptions) => {
+  const getCacheKey = (filters: ReportFilters) => {
     return JSON.stringify(filters);
   };
 
-  // Load initial metadata (operators and patients)
+  // Load initial metadata through the canonical data service.
   const loadMetadata = useCallback(async () => {
     try {
-
-      // Load operators and patients in parallel
       const [operatorsData, patientsData] = await Promise.all([
-        storage.getOperators(),
-        storage.getPatients()
+        SimpleDataService.getOperators(),
+        SimpleDataService.getAllPatients()
       ]);
 
       setOperators(operatorsData);
-
       setPatients(patientsData);
-
-      // Create search index for patients
-      const index = new Map<string, Patient[]>();
-      patientsData.forEach(patient => {
-        // Index by first letter of name for faster search
-        const firstLetter = patient.name.charAt(0).toLowerCase();
-        if (!index.has(firstLetter)) {
-          index.set(firstLetter, []);
-        }
-        const nameArray = index.get(firstLetter);
-        if (nameArray) {
-          nameArray.push(patient);
-        }
-
-        // Also index by record number prefix
-        const recordPrefix = patient.record_number.substring(0, 8);
-        if (!index.has(recordPrefix)) {
-          index.set(recordPrefix, []);
-        }
-        const recordArray = index.get(recordPrefix);
-        if (recordArray) {
-          recordArray.push(patient);
-        }
-      });
-      setPatientIndex(index);
+      setPatientIndex(buildPatientSearchIndex(patientsData));
     } catch {
       setError('Failed to load metadata');
-      log.error('Failed to load reports metadata', { _error: 'Failed to load metadata' }, 'ReportsOptimized');
+      log.error(
+        'Failed to load reports metadata',
+        { error: 'Failed to load metadata' },
+        'ReportsOptimized'
+      );
     }
   }, []);
 
-  // Load filtered data on demand
-  const loadFilteredData = useCallback(async (filters: FilterOptions) => {
+  // Load filtered data on demand through the canonical service.
+  const loadFilteredData = useCallback(async (filters: ReportFilters) => {
     const cacheKey = getCacheKey(filters);
-
-    // Check cache first
     const cachedResult = dataCache.current.get(cacheKey);
-    if (cachedResult) {
-      return cachedResult;
-    }
+    if (cachedResult) return cachedResult;
 
-    // Load data with filters
     const [appointments, invoices] = await Promise.all([
-      storage.getAppointments(),
-      storage.getInvoices()
+      SimpleDataService.getAllAppointments(),
+      SimpleDataService.getAllInvoices()
     ]);
 
-
-    // Apply filters in memory (could be moved to backend for better performance)
-    const filteredAppointments = appointments.filter(appointment => {
-      const appointmentDate = new Date(appointment.date);
-      const appointmentMonth = (appointmentDate.getMonth() + 1).toString().padStart(2, '0');
-      const appointmentYear = appointmentDate.getFullYear().toString();
-
-      const yearMatch = !filters.year || appointmentYear === filters.year;
-      const monthMatch = !filters.month || appointmentMonth === filters.month;
-      const operatorMatch =
-        filters.operators.length === 0 || filters.operators.includes(appointment.operatorId);
-
-      return yearMatch && monthMatch && operatorMatch;
-    });
-
-    const filteredInvoices = invoices.filter(invoice => {
-      if (invoice.status !== 'paid') return false;
-
-      const dateToCheck = invoice.appointmentDate || invoice.date || invoice.created_at;
-      const invoiceDate = new Date(dateToCheck);
-
-      if (isNaN(invoiceDate.getTime())) return false;
-
-      const invoiceMonth = (invoiceDate.getMonth() + 1).toString().padStart(2, '0');
-      const invoiceYear = invoiceDate.getFullYear().toString();
-
-      const yearMatch = !filters.year || invoiceYear === filters.year;
-      const monthMatch = !filters.month || invoiceMonth === filters.month;
-      const operatorMatch =
-        filters.operators.length === 0 || filters.operators.includes(invoice.operatorId);
-
-      return yearMatch && monthMatch && operatorMatch;
-    });
-
-    const result: CachedData = {
-      appointments: filteredAppointments,
-      invoices: filteredInvoices,
-      totalAppointments: appointments.length,
-      totalInvoices: invoices.length
-    };
-
-    // Cache the result
+    const result = filterReportCollections(appointments, invoices, filters);
     dataCache.current.set(cacheKey, result);
-
     return result;
   }, []);
 
-  // Generate report data from filtered data
+  // Keep presentation state in the page; aggregation is pure and independently testable.
   const generateReportData = useCallback(
-    (appointments: Appointment[], invoices: Invoice[]) => {
-      // Group data by operator
-      const operatorMap = new Map<
-        number,
-        { name: string; appointmentCount: number; invoiceCount: number; revenue: number }
-      >();
-
-      // Initialize with all operators (or filtered ones)
-      const relevantOperators =
-        selectedOperators.length > 0
-          ? operators.filter(op => selectedOperators.includes(op.id))
-          : operators;
-
-      relevantOperators.forEach(operator => {
-        operatorMap.set(operator.id, {
-          name: operator.name,
-          appointmentCount: 0,
-          invoiceCount: 0,
-          revenue: 0
-        });
-      });
-
-      // Count appointments
-      appointments.forEach(appointment => {
-        const current = operatorMap.get(appointment.operatorId);
-        if (current) {
-          current.appointmentCount++;
-        }
-      });
-
-      // Count paid invoices and sum revenue
-      invoices.forEach(invoice => {
-        const current = operatorMap.get(invoice.operatorId);
-        if (current) {
-          current.invoiceCount++;
-          current.revenue += invoice.totalAmount;
-        }
-      });
-
-      // Convert to array and sort by revenue
-      const data: ReportData[] = Array.from(operatorMap.entries())
-        .map(([operatorId, data]) => ({
-          operatorId,
-          operatorName: data.name,
-          appointmentCount: data.appointmentCount,
-          invoiceCount: data.invoiceCount,
-          revenue: data.revenue
-        }))
-        .sort((a, b) => b.revenue - a.revenue);
-
-      return data;
-    },
+    (appointments: Appointment[], invoices: Invoice[]) =>
+      aggregateOperatorReports(appointments, invoices, operators, selectedOperators),
     [selectedOperators, operators]
   );
 
@@ -329,7 +179,7 @@ const ReportsOptimized: React.FC = () => {
       try {
         setLoading(true);
 
-        const filters: FilterOptions = {
+        const filters: ReportFilters = {
           year: selectedYear,
           month: selectedMonth,
           operators: selectedOperators,
@@ -359,60 +209,10 @@ const ReportsOptimized: React.FC = () => {
   }, [selectedYear, selectedMonth, selectedOperators, loadFilteredData, generateReportData]);
 
   // Optimized patient search
-  const filteredPatients = useMemo(() => {
-    if (!debouncedSearchTerm.trim()) {
-      return [];
-    }
-
-    const searchTerm = debouncedSearchTerm.toLowerCase();
-    const results: Patient[] = [];
-
-    // Use indexed search for better performance
-    const firstLetter = searchTerm.charAt(0);
-
-    if (patientIndex.has(firstLetter)) {
-      const candidates = patientIndex.get(firstLetter);
-      if (candidates) {
-        candidates.forEach(patient => {
-          if (
-            patient.name.toLowerCase().includes(searchTerm) ||
-            patient.record_number.toLowerCase().includes(searchTerm)
-          ) {
-            results.push(patient);
-          }
-        });
-      }
-    }
-
-    // Fallback to full search if no results from index
-    if (results.length === 0) {
-      patients.forEach(patient => {
-        if (
-          patient.name.toLowerCase().includes(searchTerm) ||
-          patient.record_number.toLowerCase().includes(searchTerm)
-        ) {
-          results.push(patient);
-        }
-      });
-    }
-
-    // Sort and limit results
-    results.sort((a, b) => {
-      const aNameExact = a.name.toLowerCase() === searchTerm;
-      const bNameExact = b.name.toLowerCase() === searchTerm;
-      const aRecordExact = a.record_number.toLowerCase() === searchTerm;
-      const bRecordExact = b.record_number.toLowerCase() === searchTerm;
-
-      if (aNameExact && !bNameExact) return -1;
-      if (!aNameExact && bNameExact) return 1;
-      if (aRecordExact && !bRecordExact) return -1;
-      if (!aRecordExact && bRecordExact) return 1;
-
-      return a.name.localeCompare(b.name);
-    });
-
-    return results.slice(0, 50); // Limit to 50 for better performance
-  }, [debouncedSearchTerm, patients, patientIndex]);
+  const filteredPatients = useMemo(
+    () => searchIndexedPatients(debouncedSearchTerm, patients, patientIndex),
+    [debouncedSearchTerm, patients, patientIndex]
+  );
 
   // Load patient data on demand
   const handlePatientSelect = useCallback(
@@ -425,7 +225,7 @@ const ReportsOptimized: React.FC = () => {
 
       try {
         // Load patient appointments with filters
-        const filters: FilterOptions = {
+        const filters: ReportFilters = {
           year: selectedYear,
           month: selectedMonth,
           operators: [],
@@ -465,7 +265,7 @@ const ReportsOptimized: React.FC = () => {
       setLoadingInvoices(true);
 
       try {
-        const filters: FilterOptions = {
+        const filters: ReportFilters = {
           year: selectedYear,
           month: selectedMonth,
           operators: [operator.operatorId],
@@ -553,7 +353,7 @@ const ReportsOptimized: React.FC = () => {
     try {
 
       // Load invoices for this operator on-demand
-      const filters: FilterOptions = {
+      const filters: ReportFilters = {
         year: selectedYear,
         month: selectedMonth,
         operators: [operator.operatorId],
