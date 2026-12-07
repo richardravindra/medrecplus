@@ -295,10 +295,7 @@ const AppointmentDetails: React.FC = () => {
         await SimpleDataService.deleteInvoice(invoice.id);
       }
 
-        navigate('/appointments');
-      } else {
-        setError('Appointment not found or already deleted.');
-      }
+      navigate('/appointments');
     } catch {
       log.error(
         'Error deleting appointment',

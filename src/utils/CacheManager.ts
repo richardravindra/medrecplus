@@ -78,10 +78,6 @@ export class CacheManager {
     this.hits.clear();
   }
 
-  private cleanup(): void {
-    memoryManager.cleanup();
-  }
-
   getStats(): CacheStats {
     const entries = memoryManager.dump(this.cacheName);
     const totalHits = entries.reduce((sum, item) => sum + (this.hits.get(item.key) || 0), 0);

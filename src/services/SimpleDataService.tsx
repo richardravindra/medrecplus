@@ -394,8 +394,7 @@ class SimpleDataService {
       // Debug logging removed - updated patients array before saving: ${patients.length}
 
       await storage.storePatients(patients);
-            this.clearAllCaches();
-// Debug logging removed - patients stored successfully
+      this.clearAllCaches();
 
       // Update cache
       if (newPatient.id) {
@@ -434,8 +433,7 @@ class SimpleDataService {
       patients[index] = updatedPatient;
       await storage.storePatients(patients);
 
-            this.clearAllCaches();
-// Update cache
+      this.clearAllCaches();
       medicalCache.setPatient(id.toString(), updatedPatient);
 
       // Clear relevant caches after update
@@ -466,8 +464,7 @@ class SimpleDataService {
 
       await storage.storePatients(filteredPatients);
 
-            this.clearAllCaches();
-// Remove from cache
+      this.clearAllCaches();
       medicalCache.delete('patients', id.toString());
 
       // Clear relevant caches after deletion
@@ -550,8 +547,7 @@ class SimpleDataService {
       appointments.push(newAppointment);
       await storage.storeAppointments(appointments);
 
-            this.clearAllCaches();
-// Clear relevant caches after creation
+      this.clearAllCaches();
       memoryManager.clearCache('search');
       memoryManager.delete('search', 'appointments_total_count');
 
@@ -590,8 +586,7 @@ class SimpleDataService {
       }
 
       await storage.storeAppointments(filteredAppointments);
-            this.clearAllCaches();
-// Debug logging removed - stored ${filteredAppointments.length} appointments after deletion
+      this.clearAllCaches();
 
       // Clear ALL caches aggressively after deletion
 
@@ -662,8 +657,7 @@ class SimpleDataService {
       appointments[index] = updatedAppointment;
       await storage.storeAppointments(appointments);
 
-            this.clearAllCaches();
-// Clear relevant caches after update
+      this.clearAllCaches();
       memoryManager.clearCache('search');
       memoryManager.delete('search', 'appointments_total_count');
 
@@ -723,8 +717,7 @@ class SimpleDataService {
       invoices.push(newInvoice);
       await storage.storeInvoices(invoices);
 
-            this.clearAllCaches();
-// Clear relevant caches after creation
+      this.clearAllCaches();
       memoryManager.clearCache('search');
       memoryManager.delete('search', 'invoices_total_count');
 
@@ -749,8 +742,7 @@ class SimpleDataService {
 
       await storage.storeInvoices(filteredInvoices);
 
-            this.clearAllCaches();
-// Clear ALL caches aggressively after deletion
+      this.clearAllCaches();
 
       try {
         memoryManager.clearCache('search');
@@ -816,8 +808,7 @@ class SimpleDataService {
       invoices[index] = updatedInvoice;
       await storage.storeInvoices(invoices);
 
-            this.clearAllCaches();
-// Clear relevant caches after update
+      this.clearAllCaches();
       memoryManager.clearCache('search');
       memoryManager.delete('search', 'invoices_total_count');
 
@@ -874,8 +865,7 @@ class SimpleDataService {
 
       await storage.storeOperators(operators);
 
-            this.clearAllCaches();
-// Update cache
+      this.clearAllCaches();
       medicalCache.setOperators(operators);
 
       log.info('Operator saved successfully', { id: savedOperator.id }, 'SimpleDataService');
@@ -921,8 +911,7 @@ class SimpleDataService {
 
       await storage.storeOperators(filteredOperators);
 
-            this.clearAllCaches();
-// Clear ALL caches aggressively after deletion
+      this.clearAllCaches();
 
       try {
         memoryManager.clearCache('search');
