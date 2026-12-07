@@ -6,6 +6,9 @@ import { CacheManager } from '../../utils/CacheManager';
 // Mock the dependencies
 vi.mock('../../services/UnifiedStorage');
 vi.mock('../../utils/CacheManager');
+vi.mock('../../services/SecurityService', () => ({
+  SecurityService: { logSecurityEvent: vi.fn() }
+}));
 vi.mock('../../utils/logger', () => ({
   log: {
     info: vi.fn(),
@@ -123,6 +126,64 @@ describe('SimpleMedRecDataService', () => {
       expect(result).toEqual(createdPatient);
       expect(mockStorage.storePatients).toHaveBeenCalledWith([createdPatient]);
       expect(mockCache.invalidatePattern).toHaveBeenCalledWith('patients_*');
+    });
+  });
+
+  describe('createAppointment', () => {
+    it('persists an appointment and invalidates appointment and dashboard caches', async () => {
+      const existingAppointments = [
+        {
+          id: 4,
+          patientName: 'John Doe',
+          patientId: 2,
+          operatorName: 'Dr. Smith',
+          operatorId: 1,
+          date: '2025-01-15T10:00:00.000Z',
+          vitalSigns: {
+            bloodPressure: '120/80',
+            respirationRate: 16,
+            heartRate: 72,
+            borgScale: 1
+          },
+          treatments: [],
+          totalPrice: 0,
+          created_at: '2025-01-15T10:00:00.000Z'
+        }
+      ];
+
+      const appointmentInput = {
+        patientName: 'Jane Doe',
+        patientId: 3,
+        operatorName: 'Dr. Jones',
+        operatorId: 2,
+        date: '2025-02-01T09:30:00.000Z',
+        vitalSigns: {
+          bloodPressure: '118/76',
+          respirationRate: 15,
+          heartRate: 70,
+          borgScale: 0
+        },
+        treatments: [],
+        totalPrice: 0
+      };
+
+      mockStorage.getAppointments.mockResolvedValue(existingAppointments);
+      mockStorage.storeAppointments.mockResolvedValue(undefined);
+
+      const result = await dataService.createAppointment(appointmentInput);
+
+      expect(result.id).toBe(5);
+      expect(result.created_at).toBeTruthy();
+      expect(mockStorage.storeAppointments).toHaveBeenCalledWith([
+        ...existingAppointments,
+        expect.objectContaining({
+          patientId: 3,
+          operatorId: 2,
+          id: 5
+        })
+      ]);
+      expect(mockCache.invalidatePattern).toHaveBeenCalledWith('appointments_*');
+      expect(mockCache.invalidate).toHaveBeenCalledWith('dashboard_stats');
     });
   });
 

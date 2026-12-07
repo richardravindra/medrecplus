@@ -10,12 +10,12 @@ const LOCKOUT_DURATION = 30 * 60 * 1000; // 30 minutes
 
 export const SecurityProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [securityState, setSecurityState] = useState<SecurityState>({
-    isLocked: false,
+    isLocked: true,
     failedAttempts: 0,
     lastActivity: Date.now(),
     lockoutTime: null
   });
-  const [encryptionEnabled, setEncryptionEnabled] = useState<boolean>(false);
+  const [encryptionEnabled, setEncryptionEnabled] = useState<boolean>(true);
 
   // Refs for debouncing
   const activityTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -35,9 +35,9 @@ export const SecurityProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           // In Tauri app, check backend encryption status
           try {
             isEncrypted = await invoke<boolean>('is_database_encrypted');
-          } catch {
-            // Backend check failed, assume not encrypted
-            isEncrypted = false;
+          } catch (error) {
+            // Do not assume an inaccessible database is unencrypted.
+            throw error;
           }
         } else {
           // In web browser, check if encryption is set up in storage
@@ -48,22 +48,19 @@ export const SecurityProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         setEncryptionEnabled(isEncrypted);
 
-        // Only restore lock state if encryption is enabled
         if (isEncrypted) {
-          const isLocked = localStorage.getItem('medrec_app_locked') === 'true';
-          const lockTime = localStorage.getItem('medrec_lock_time');
-
-          if (isLocked) {
-            setSecurityState(prev => ({
-              ...prev,
-              isLocked: true,
-              failedAttempts: 0,
-              lockoutTime: null,
-              lastActivity: lockTime ? parseInt(lockTime) : Date.now()
-            }));
-          }
+          // Encrypted databases always start locked, even when no stale lock flag exists.
+          const now = Date.now();
+          setSecurityState(prev => ({
+            ...prev,
+            isLocked: true,
+            failedAttempts: 0,
+            lastActivity: now,
+            lockoutTime: null
+          }));
+          localStorage.setItem('medrec_app_locked', 'true');
+          localStorage.setItem('medrec_lock_time', now.toString());
         } else {
-          // Clear any existing lock state if encryption is not enabled
           localStorage.removeItem('medrec_app_locked');
           localStorage.removeItem('medrec_lock_time');
           setSecurityState({
@@ -74,7 +71,14 @@ export const SecurityProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
         }
       } catch {
-        setEncryptionEnabled(false);
+        // Fail closed if encryption status cannot be verified.
+        setEncryptionEnabled(true);
+        setSecurityState(prev => ({
+          ...prev,
+          isLocked: true,
+          failedAttempts: 0,
+          lockoutTime: null
+        }));
       }
     };
 

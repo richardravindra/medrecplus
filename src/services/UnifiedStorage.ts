@@ -74,6 +74,7 @@ class UnifiedStorage {
   private static instance: UnifiedStorage;
   private config: StorageConfig;
   private isIndexedDBAvailable: boolean = false;
+  private initialization: Promise<void>;
 
   private constructor() {
     this.config = {
@@ -82,7 +83,7 @@ class UnifiedStorage {
       chunkThreshold: 1024 * 1024 // 1MB
     };
 
-    this.checkIndexedDBAvailability();
+    this.initialization = this.checkIndexedDBAvailability();
   }
 
   static getInstance(): UnifiedStorage {
@@ -94,7 +95,7 @@ class UnifiedStorage {
 
   private async checkIndexedDBAvailability(): Promise<void> {
     try {
-      if ('indexedDB' in window) {
+      if (typeof indexedDB !== 'undefined') {
         const testDB = await this.openDatabase('test-availability');
         if (testDB) {
           testDB.close();
@@ -149,27 +150,42 @@ class UnifiedStorage {
     });
   }
 
-  private async retrieveFromIndexedDB(key: string): Promise<DataEntity[]> {
+  private async retrieveFromIndexedDB(
+    key: string
+  ): Promise<{ found: boolean; data: DataEntity[] }> {
     if (!this.isIndexedDBAvailable) {
       throw new Error('IndexedDB not available');
     }
 
     const db = await this.openDatabase('medrec-storage');
-    if (!db) return [];
+    if (!db) return { found: false, data: [] };
 
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
       const transaction = db.transaction(['data'], 'readonly');
       const store = transaction.objectStore('data');
       const request = store.get(key);
 
       request.onerror = () => {
-        log.error('IndexedDB retrieval failed', { error: request.error }, 'UnifiedStorage');
-        resolve([]);
-      };
-      request.onsuccess = () => {
-        const data = request.result || [];
+        const error = request.error || new Error('IndexedDB retrieval failed');
         db.close();
-        resolve(data);
+        reject(error);
+      };
+
+      request.onsuccess = () => {
+        const result = request.result;
+        db.close();
+
+        if (result === undefined) {
+          resolve({ found: false, data: [] });
+          return;
+        }
+
+        resolve({ found: true, data: result as DataEntity[] });
+      };
+
+      transaction.onabort = () => {
+        db.close();
+        reject(transaction.error || new Error('IndexedDB read transaction aborted'));
       };
     });
   }
@@ -289,6 +305,8 @@ class UnifiedStorage {
 
   // Public API
   async store(key: string, data: DataEntity[]): Promise<void> {
+    await this.initialization;
+
     if (!data) {
       log.debug('No data to store', { key }, 'UnifiedStorage');
       return;
@@ -330,24 +348,32 @@ class UnifiedStorage {
   }
 
   async retrieve(key: string): Promise<DataEntity[]> {
+    await this.initialization;
+
     try {
       if (this.config.preferredStorage === 'indexeddb' && this.isIndexedDBAvailable) {
-        const data = await this.retrieveFromIndexedDB(key);
-        if (data && data.length > 0) {
-          log.debug(`Retrieved ${data.length} items from IndexedDB`, { key }, 'UnifiedStorage');
-          return data;
+        try {
+          const result = await this.retrieveFromIndexedDB(key);
+
+          // An existing empty array is authoritative data, not a cache miss.
+          if (result.found) {
+            log.debug(`Retrieved ${result.data.length} items from IndexedDB`, { key }, 'UnifiedStorage');
+            return result.data;
+          }
+        } catch (error) {
+          log.warn('IndexedDB retrieval failed; falling back to localStorage', { error, key }, 'UnifiedStorage');
         }
       }
 
-      // Fallback to localStorage
+      // Used for legacy data migration and when IndexedDB is unavailable.
       const data = this.retrieveFromLocalStorage(key);
-      if (data && data.length > 0) {
+      if (data.length > 0) {
         log.debug(`Retrieved ${data.length} items from localStorage`, { key }, 'UnifiedStorage');
-        return data;
+      } else {
+        log.debug('No data found', { key }, 'UnifiedStorage');
       }
 
-      log.debug('No data found', { key }, 'UnifiedStorage');
-      return [];
+      return data;
     } catch (err) {
       log.error('Retrieval failed', { error: err, key }, 'UnifiedStorage');
       return [];
@@ -355,6 +381,8 @@ class UnifiedStorage {
   }
 
   async remove(key: string): Promise<void> {
+    await this.initialization;
+
     try {
       await this.removeFromIndexedDB(key);
       this.removeFromLocalStorage(key);
@@ -365,6 +393,8 @@ class UnifiedStorage {
   }
 
   async clear(): Promise<void> {
+    await this.initialization;
+
     try {
       // Clear IndexedDB
       if (this.isIndexedDBAvailable) {

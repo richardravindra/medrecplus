@@ -785,21 +785,7 @@ const NewAppointment: React.FC = () => {
         totalPrice: totalPrice
       };
 
-      // Create appointment using the unified storage system
-      const { storage } = await import('../services/UnifiedStorage');
-      const appointments = await storage.getAppointments();
-      const maxId = appointments.length > 0 ? Math.max(...appointments.map(a => a.id || 0)) : 0;
-      const savedAppointment = {
-        ...newAppointment,
-        id: maxId + 1,
-        created_at: new Date().toISOString()
-      };
-
-      appointments.push(savedAppointment);
-      await storage.storeAppointments(appointments);
-
-      // Clear the cache to ensure fresh data
-      await dataService.clearCache();
+      const savedAppointment = await dataService.createAppointment(newAppointment);
 
       // Log appointment creation
       log.info(

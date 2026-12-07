@@ -334,6 +334,35 @@ export class SimpleMedRecDataService {
     });
   }
 
+  async createAppointment(
+    appointmentData: Omit<Appointment, 'id' | 'created_at'>
+  ): Promise<Appointment> {
+    return this.withErrorHandling('create appointment', async () => {
+      const existingAppointments = await this.storage.getAppointments();
+      const nextId =
+        existingAppointments.reduce((maxId, appointment) => Math.max(maxId, appointment.id || 0), 0) + 1;
+
+      const newAppointment: Appointment = {
+        ...appointmentData,
+        id: nextId,
+        created_at: new Date().toISOString()
+      };
+
+      await this.storage.storeAppointments([...existingAppointments, newAppointment]);
+
+      this.cache.invalidatePattern('appointments_*');
+      this.cache.invalidate('dashboard_stats');
+
+      SecurityService.logSecurityEvent('appointment_created', {
+        appointmentId: newAppointment.id,
+        patientId: newAppointment.patientId,
+        timestamp: Date.now()
+      });
+
+      return newAppointment;
+    });
+  }
+
   async getAppointmentById(id: number): Promise<Appointment | null> {
     return this.withErrorHandling(`get appointment ${id}`, async () => {
       const appointments = await this.storage.getAppointments();
