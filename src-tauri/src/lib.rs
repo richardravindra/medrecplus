@@ -53,20 +53,23 @@ async fn get_patients(state: State<'_, AppState>) -> Result<Vec<Patient>, String
         .prepare("SELECT id, record_number, name, age, address, phone_number, initial_diagnosis FROM patients ORDER BY id DESC")
         .map_err(|error| error.to_string())?;
 
-    stmt.query_map([], |row| {
-        Ok(Patient {
-            id: Some(row.get(0)?),
-            record_number: row.get(1)?,
-            name: row.get(2)?,
-            age: row.get(3)?,
-            address: row.get(4)?,
-            phone_number: row.get(5)?,
-            initial_diagnosis: row.get(6)?,
+    let patients = stmt
+        .query_map([], |row| {
+            Ok(Patient {
+                id: Some(row.get(0)?),
+                record_number: row.get(1)?,
+                name: row.get(2)?,
+                age: row.get(3)?,
+                address: row.get(4)?,
+                phone_number: row.get(5)?,
+                initial_diagnosis: row.get(6)?,
+            })
         })
-    })
-    .map_err(|error| error.to_string())?
-    .collect::<Result<Vec<_>, _>>()
-    .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+
+    Ok(patients)
 }
 
 #[tauri::command]
