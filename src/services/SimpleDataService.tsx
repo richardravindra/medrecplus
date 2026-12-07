@@ -2,6 +2,7 @@ import { Patient, Invoice, Appointment, Operator, Treatment, CustomExamination }
 import { storage } from './UnifiedStorage';
 import { medicalCache, memoryManager } from '../utils/SimpleMemoryManager';
 import { log } from '../utils/logger';
+import { SecurityService } from './SecurityService';
 
 export interface QueryOptions {
   search?: string;
@@ -393,7 +394,8 @@ class SimpleDataService {
       // Debug logging removed - updated patients array before saving: ${patients.length}
 
       await storage.storePatients(patients);
-      // Debug logging removed - patients stored successfully
+            this.clearAllCaches();
+// Debug logging removed - patients stored successfully
 
       // Update cache
       if (newPatient.id) {
@@ -432,7 +434,8 @@ class SimpleDataService {
       patients[index] = updatedPatient;
       await storage.storePatients(patients);
 
-      // Update cache
+            this.clearAllCaches();
+// Update cache
       medicalCache.setPatient(id.toString(), updatedPatient);
 
       // Clear relevant caches after update
@@ -463,7 +466,8 @@ class SimpleDataService {
 
       await storage.storePatients(filteredPatients);
 
-      // Remove from cache
+            this.clearAllCaches();
+// Remove from cache
       medicalCache.delete('patients', id.toString());
 
       // Clear relevant caches after deletion
@@ -531,19 +535,23 @@ class SimpleDataService {
     }
   }
 
-  static async saveAppointment(appointment: Omit<Appointment, 'id'>): Promise<Appointment> {
+  static async saveAppointment(
+    appointment: Omit<Appointment, 'id' | 'created_at'> & Partial<Pick<Appointment, 'created_at'>>
+  ): Promise<Appointment> {
     try {
       const appointments = await storage.getAppointments();
       const maxId = appointments.length > 0 ? Math.max(...appointments.map(a => a.id || 0)) : 0;
       const newAppointment: Appointment = {
         ...(appointment as Appointment),
-        id: maxId + 1
+        id: maxId + 1,
+        created_at: appointment.created_at || new Date().toISOString()
       };
 
       appointments.push(newAppointment);
       await storage.storeAppointments(appointments);
 
-      // Clear relevant caches after creation
+            this.clearAllCaches();
+// Clear relevant caches after creation
       memoryManager.clearCache('search');
       memoryManager.delete('search', 'appointments_total_count');
 
@@ -553,6 +561,19 @@ class SimpleDataService {
       log.error('Failed to save appointment', { error }, 'SimpleDataService');
       throw error;
     }
+  }
+
+
+  static async createAppointment(
+    appointment: Omit<Appointment, 'id' | 'created_at'> & Partial<Pick<Appointment, 'created_at'>>
+  ): Promise<Appointment> {
+    const saved = await this.saveAppointment(appointment);
+    SecurityService.logSecurityEvent('appointment_created', {
+      appointmentId: saved.id,
+      patientId: saved.patientId,
+      timestamp: Date.now()
+    });
+    return saved;
   }
 
   static async deleteAppointment(id: number): Promise<boolean> {
@@ -569,7 +590,8 @@ class SimpleDataService {
       }
 
       await storage.storeAppointments(filteredAppointments);
-      // Debug logging removed - stored ${filteredAppointments.length} appointments after deletion
+            this.clearAllCaches();
+// Debug logging removed - stored ${filteredAppointments.length} appointments after deletion
 
       // Clear ALL caches aggressively after deletion
 
@@ -640,7 +662,8 @@ class SimpleDataService {
       appointments[index] = updatedAppointment;
       await storage.storeAppointments(appointments);
 
-      // Clear relevant caches after update
+            this.clearAllCaches();
+// Clear relevant caches after update
       memoryManager.clearCache('search');
       memoryManager.delete('search', 'appointments_total_count');
 
@@ -700,7 +723,8 @@ class SimpleDataService {
       invoices.push(newInvoice);
       await storage.storeInvoices(invoices);
 
-      // Clear relevant caches after creation
+            this.clearAllCaches();
+// Clear relevant caches after creation
       memoryManager.clearCache('search');
       memoryManager.delete('search', 'invoices_total_count');
 
@@ -725,7 +749,8 @@ class SimpleDataService {
 
       await storage.storeInvoices(filteredInvoices);
 
-      // Clear ALL caches aggressively after deletion
+            this.clearAllCaches();
+// Clear ALL caches aggressively after deletion
 
       try {
         memoryManager.clearCache('search');
@@ -791,7 +816,8 @@ class SimpleDataService {
       invoices[index] = updatedInvoice;
       await storage.storeInvoices(invoices);
 
-      // Clear relevant caches after update
+            this.clearAllCaches();
+// Clear relevant caches after update
       memoryManager.clearCache('search');
       memoryManager.delete('search', 'invoices_total_count');
 
@@ -848,7 +874,8 @@ class SimpleDataService {
 
       await storage.storeOperators(operators);
 
-      // Update cache
+            this.clearAllCaches();
+// Update cache
       medicalCache.setOperators(operators);
 
       log.info('Operator saved successfully', { id: savedOperator.id }, 'SimpleDataService');
@@ -894,7 +921,8 @@ class SimpleDataService {
 
       await storage.storeOperators(filteredOperators);
 
-      // Clear ALL caches aggressively after deletion
+            this.clearAllCaches();
+// Clear ALL caches aggressively after deletion
 
       try {
         memoryManager.clearCache('search');
@@ -1165,14 +1193,15 @@ class SimpleDataService {
     }
   }
 
+  static clearAllCaches(): void {
+    // All domain-specific cache helpers share this single manager.
+    memoryManager.clearAll();
+  }
+
   static async clearAllData(): Promise<void> {
     try {
       await storage.clear();
-      medicalCache.clearCache('patients');
-      medicalCache.clearCache('appointments');
-      medicalCache.clearCache('invoices');
-      medicalCache.clearCache('static');
-      medicalCache.clearCache('search');
+      this.clearAllCaches();
 
       log.info('All data cleared successfully', undefined, 'SimpleDataService');
     } catch (_error) {
