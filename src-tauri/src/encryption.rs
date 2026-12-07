@@ -190,6 +190,40 @@ pub fn migrate_to_encrypted(
         }
     }
 
+    let has_patient_collection: bool = encrypted_conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM app_storage WHERE key = 'patient_management_data')",
+        [],
+        |row| row.get(0),
+    )?;
+
+    if !has_patient_collection {
+        let patients = {
+            let mut statement = encrypted_conn.prepare(
+                "SELECT id, record_number, name, age, address, phone_number, initial_diagnosis, created_at
+                 FROM patients ORDER BY id DESC"
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok(serde_json::json!({
+                    "id": row.get::<_, i64>(0)?,
+                    "record_number": row.get::<_, String>(1)?,
+                    "name": row.get::<_, String>(2)?,
+                    "age": row.get::<_, i64>(3)?,
+                    "address": row.get::<_, Option<String>>(4)?,
+                    "phone_number": row.get::<_, String>(5)?,
+                    "initial_diagnosis": row.get::<_, Option<String>>(6)?,
+                    "created_at": row.get::<_, Option<String>>(7)?
+                }))
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let serialized = serde_json::to_string(&patients)
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+        encrypted_conn.execute(
+            "INSERT INTO app_storage (key, value) VALUES ('patient_management_data', ?1)",
+            params![serialized],
+        )?;
+    }
+
     encrypted_conn.execute_batch("COMMIT;")?;
     Ok(encrypted_conn)
 }

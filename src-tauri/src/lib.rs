@@ -33,28 +33,40 @@ pub struct AppState {
 
 #[tauri::command]
 async fn get_patients(state: State<'_, AppState>) -> Result<Vec<Patient>, String> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock().map_err(|error| error.to_string())?;
+
+    match db.query_row(
+        "SELECT value FROM app_storage WHERE key = 'patient_management_data'",
+        [],
+        |row| row.get::<_, String>(0),
+    ) {
+        Ok(serialized) => {
+            return serde_json::from_str::<Vec<Patient>>(&serialized)
+                .map_err(|error| format!("Failed to decode stored patients: {}", error));
+        }
+        Err(rusqlite::Error::QueryReturnedNoRows) => {}
+        Err(error) => return Err(error.to_string()),
+    }
+
+    // Legacy fallback for databases not yet migrated.
     let mut stmt = db
         .prepare("SELECT id, record_number, name, age, address, phone_number, initial_diagnosis FROM patients ORDER BY id DESC")
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| error.to_string())?;
 
-    let patients = stmt
-        .query_map([], |row| {
-            Ok(Patient {
-                id: Some(row.get(0)?),
-                record_number: row.get(1)?,
-                name: row.get(2)?,
-                age: row.get(3)?,
-                address: row.get(4)?,
-                phone_number: row.get(5)?,
-                initial_diagnosis: row.get(6)?,
-            })
+    stmt.query_map([], |row| {
+        Ok(Patient {
+            id: Some(row.get(0)?),
+            record_number: row.get(1)?,
+            name: row.get(2)?,
+            age: row.get(3)?,
+            address: row.get(4)?,
+            phone_number: row.get(5)?,
+            initial_diagnosis: row.get(6)?,
         })
-        .map_err(|e| e.to_string())?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-
-    Ok(patients)
+    })
+    .map_err(|error| error.to_string())?
+    .collect::<Result<Vec<_>, _>>()
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -119,6 +131,55 @@ fn ensure_app_storage_table(conn: &Connection) -> rusqlite::Result<()> {
     )
 }
 
+fn migrate_legacy_patients_to_storage(conn: &Connection) -> rusqlite::Result<()> {
+    ensure_app_storage_table(conn)?;
+
+    let already_migrated: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM app_storage WHERE key = 'patient_management_data')",
+        [],
+        |row| row.get(0),
+    )?;
+    if already_migrated {
+        return Ok(());
+    }
+
+    let has_legacy_table: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'patients')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_legacy_table {
+        return Ok(());
+    }
+
+    let patients = {
+        let mut statement = conn.prepare(
+            "SELECT id, record_number, name, age, address, phone_number, initial_diagnosis
+             FROM patients ORDER BY id DESC"
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(Patient {
+                id: Some(row.get(0)?),
+                record_number: row.get(1)?,
+                name: row.get(2)?,
+                age: row.get(3)?,
+                address: row.get(4)?,
+                phone_number: row.get(5)?,
+                initial_diagnosis: row.get(6)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+
+    let serialized = serde_json::to_string(&patients)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+    conn.execute(
+        "INSERT OR IGNORE INTO app_storage (key, value) VALUES ('patient_management_data', ?1)",
+        [&serialized],
+    )?;
+    Ok(())
+}
+
 #[tauri::command]
 async fn storage_get(key: String, state: State<'_, AppState>) -> Result<Option<String>, String> {
     let db = state.db.lock().map_err(|error| error.to_string())?;
@@ -163,6 +224,8 @@ async fn storage_clear(state: State<'_, AppState>) -> Result<(), String> {
     let db = state.db.lock().map_err(|error| error.to_string())?;
     ensure_app_storage_table(&db).map_err(|error| error.to_string())?;
     db.execute("DELETE FROM app_storage", [])
+        .map_err(|error| error.to_string())?;
+    db.execute("DELETE FROM patients", [])
         .map_err(|error| error.to_string())?;
     Ok(())
 }
@@ -241,6 +304,8 @@ async fn setup_encryption(password: String, state: State<'_, AppState>) -> Resul
             .map_err(|e| format!("Failed to setup encryption: {}", e))?;
         ensure_app_storage_table(&db)
             .map_err(|e| format!("Failed to initialize application storage: {}", e))?;
+        migrate_legacy_patients_to_storage(&db)
+            .map_err(|e| format!("Failed to migrate legacy patients: {}", e))?;
     }
 
     // Store encryption manager in state
@@ -278,6 +343,8 @@ async fn unlock_database(password: String, state: State<'_, AppState>) -> Result
             .map_err(|_e| "Invalid password or corrupted database".to_string())?;
         ensure_app_storage_table(&db)
             .map_err(|e| format!("Failed to initialize application storage: {}", e))?;
+        migrate_legacy_patients_to_storage(&db)
+            .map_err(|e| format!("Failed to migrate legacy patients: {}", e))?;
     }
 
     // Store encryption manager in state
@@ -438,6 +505,7 @@ fn init_database() -> Result<Connection> {
     })?;
 
     ensure_app_storage_table(&conn)?;
+    migrate_legacy_patients_to_storage(&conn)?;
 
     println!("Database initialized successfully at: {}", db_path);
     Ok(conn)
@@ -478,8 +546,8 @@ pub async fn main() {
         eprintln!("Failed to create patients table: {}", e);
     }
 
-    if let Err(error) = ensure_app_storage_table(&conn) {
-        eprintln!("Failed to initialize application storage table: {}", error);
+    if let Err(error) = migrate_legacy_patients_to_storage(&conn) {
+        eprintln!("Failed to migrate legacy patients into application storage: {}", error);
     }
 
     let app_state = AppState {
