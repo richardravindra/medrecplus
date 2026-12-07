@@ -1,0 +1,47 @@
+name: Refactor Checks
+
+on:
+  pull_request:
+    branches: [mobile]
+    paths:
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/refactor-checks.yml'
+  push:
+    branches: [refactor/storage-and-data-boundaries]
+    paths:
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/refactor-checks.yml'
+
+jobs:
+  frontend:
+    name: Frontend tests, lint, and build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run type-check
+
+      - name: Unit tests
+        run: npm test -- --run
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build frontend
+        run: npm run build
