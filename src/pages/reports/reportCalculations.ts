@@ -127,8 +127,11 @@ export function buildPatientSearchIndex(patients: Patient[]): Map<string, Patien
   };
 
   patients.forEach(patient => {
-    add(patient.name?.charAt(0).toLowerCase() || '', patient);
-    add(patient.record_number?.substring(0, 8).toLowerCase() || '', patient);
+    // Index every searchable character so substring searches such as "smith"
+    // still find "Alice Smith" without scanning the full patient list.
+    const searchableText = `${patient.name || ''} ${patient.record_number || ''}`.toLowerCase();
+    const uniqueCharacters = new Set(searchableText.replace(/\s/g, '').split(''));
+    uniqueCharacters.forEach(character => add(character, patient));
   });
 
   return index;
@@ -148,14 +151,6 @@ export function searchIndexedPatients(
     patient.record_number?.toLowerCase().includes(normalized);
 
   const results = (patientIndex.get(normalized.charAt(0)) || []).filter(matches);
-
-  // Preserve the full-list fallback for record number searches and names whose
-  // matching substring is not at the beginning of the patient's name.
-  if (results.length === 0) {
-    patients.forEach(patient => {
-      if (matches(patient)) results.push(patient);
-    });
-  }
 
   results.sort((a, b) => {
     const aNameExact = a.name?.toLowerCase() === normalized;

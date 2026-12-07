@@ -79,7 +79,7 @@ describe('reportCalculations', () => {
     });
   });
 
-  it('builds and uses a patient search index with full-list fallback', () => {
+  it('indexes all characters so substring searches return complete matches', () => {
     const patients = [
       { id: 1, name: 'Alice Smith', record_number: 'PT20260001' },
       { id: 2, name: 'Bob Jones', record_number: 'PT20260002' }
@@ -87,7 +87,9 @@ describe('reportCalculations', () => {
     const index = buildPatientSearchIndex(patients);
 
     expect(searchIndexedPatients('alice', patients, index)).toEqual([patients[0]]);
+    expect(searchIndexedPatients('smith', patients, index)).toEqual([patients[0]]);
     expect(searchIndexedPatients('PT20260002', patients, index)).toEqual([patients[1]]);
+    expect(searchIndexedPatients('jones', patients, index)).toEqual([patients[1]]);
     expect(searchIndexedPatients('', patients, index)).toEqual([]);
   });
 });

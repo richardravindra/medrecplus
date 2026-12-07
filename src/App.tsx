@@ -199,6 +199,11 @@ function AppContent() {
     return <LazyLoadingFallback />;
   }
 
+  // Do not mount routes or load patient data until the database is unlocked.
+  if (isLocked) {
+    return <LockScreen />;
+  }
+
   return (
     <SimplePerformanceOptimizer
       config={{
@@ -211,7 +216,6 @@ function AppContent() {
       }}
     >
       <Router>
-        {isLocked && <LockScreen />}
         <PageTransition>
           <Suspense fallback={<LazyLoadingFallback />}>
             <Routes>
