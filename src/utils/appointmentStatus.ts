@@ -22,14 +22,18 @@ const STATUS_TRANSITIONS: Record<AppointmentStatus, readonly AppointmentStatus[]
 };
 
 export function getAppointmentStatus(status?: AppointmentStatus | null): AppointmentStatus {
-  return status && status in STATUS_METADATA ? status : 'scheduled';
+  return status && Object.prototype.hasOwnProperty.call(STATUS_METADATA, status)
+    ? status
+    : 'scheduled';
 }
 
 export function getAppointmentStatusLabel(status?: AppointmentStatus | null): string {
   return STATUS_METADATA[getAppointmentStatus(status)].label;
 }
 
-export function getAppointmentStatusColor(status?: AppointmentStatus | null): AppointmentStatusColor {
+export function getAppointmentStatusColor(
+  status?: AppointmentStatus | null
+): AppointmentStatusColor {
   return STATUS_METADATA[getAppointmentStatus(status)].color;
 }
 

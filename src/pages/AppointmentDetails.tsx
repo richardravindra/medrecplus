@@ -27,6 +27,7 @@ import FormLabel from '@mui/joy/FormLabel';
 import DialogContent from '@mui/joy/DialogContent';
 import FormControl from '@mui/joy/FormControl';
 import { Appointment, AppointmentStatus, Treatment } from '../types';
+import { findAppointmentConflicts } from '../utils/appointmentScheduling';
 import {
   getAppointmentStatus,
   getAppointmentStatusActionLabel,
@@ -370,6 +371,30 @@ const AppointmentDetails: React.FC = () => {
     setStatusError(null);
 
     try {
+      if (nextStatus === 'scheduled') {
+        const conflicts = findAppointmentConflicts(
+          {
+            id: appointment.id,
+            patientId: appointment.patientId,
+            operatorId: appointment.operatorId,
+            date: appointment.date,
+            durationMinutes: appointment.durationMinutes
+          },
+          await SimpleDataService.getAllAppointments()
+        );
+
+        if (conflicts.length > 0) {
+          const conflictingTime = new Intl.DateTimeFormat(undefined, {
+            dateStyle: 'medium',
+            timeStyle: 'short'
+          }).format(new Date(conflicts[0].appointment.date));
+          setStatusError(
+            `Cannot reopen this appointment because the patient or operator already has an overlapping booking at ${conflictingTime}.`
+          );
+          return;
+        }
+      }
+
       const updatedAppointment = await SimpleDataService.updateAppointment(appointment.id, {
         status: nextStatus
       });
@@ -395,7 +420,7 @@ const AppointmentDetails: React.FC = () => {
         { error, appointmentId: appointment.id, nextStatus },
         'AppointmentDetails'
       );
-      setStatusError('Could not update the appointment status. Please try again.');
+      setStatusError(error instanceof Error ? error.message : 'Could not update the appointment status. Please try again.');
     } finally {
       setStatusSaving(false);
     }
