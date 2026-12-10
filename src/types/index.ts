@@ -66,6 +66,17 @@ export interface Appointment {
   [key: string]: unknown; // Index signature for DataEntity compatibility
 }
 
+export type InvoiceStatus = 'paid' | 'partially_paid' | 'unpaid' | 'void' | 'pending';
+export type InvoicePaymentMethod = 'cash' | 'card' | 'bank_transfer' | 'other';
+
+export interface InvoicePayment {
+  id: number;
+  amount: number;
+  method: InvoicePaymentMethod;
+  paidAt: string;
+  reference?: string;
+}
+
 export interface Invoice {
   id: number;
   invoiceNumber: string;
@@ -79,7 +90,9 @@ export interface Invoice {
   vitalSigns: VitalSigns;
   treatments: Treatment[];
   totalAmount: number;
-  status: 'paid' | 'unpaid' | 'void' | 'pending';
+  status: InvoiceStatus;
+  /** Payment ledger. Missing on legacy invoices. */
+  payments?: InvoicePayment[];
   created_at: string;
   updated_at?: string;
   [key: string]: unknown; // Index signature for DataEntity compatibility
