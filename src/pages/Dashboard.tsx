@@ -12,6 +12,7 @@ import SimpleDataService from '../services/SimpleDataService';
 import { log } from '../utils/logger';
 import { Invoice } from '../types';
 import { useCurrency, formatCurrency } from '../utils/currencyUtils';
+import { getInvoicePaymentSummary } from '../utils/invoicePayments';
 
 interface PatientStats {
   totalPatients: number;
@@ -176,19 +177,24 @@ const Dashboard: React.FC = () => {
         monthlyData: appointmentMonthlyData
       });
 
-      const paidInvoices = invoices.filter((invoice: Invoice) => invoice.status === 'paid');
+      const invoicesWithPayments = invoices
+        .map((invoice: Invoice) => ({
+          invoice,
+          amountPaid: getInvoicePaymentSummary(invoice).amountPaid
+        }))
+        .filter(({ invoice, amountPaid }) => amountPaid > 0 && invoice.status !== 'void');
 
-      // Calculate revenue this month
-      const revenueThisMonth = paidInvoices
-        .filter((invoice: Invoice) => {
+      // Calculate received revenue this month.
+      const revenueThisMonth = invoicesWithPayments
+        .filter(({ invoice }) => {
           const invoiceDate = new Date(invoice.date);
           return (
             invoiceDate.getMonth() === currentMonth && invoiceDate.getFullYear() === currentYear
           );
         })
-        .reduce((total: number, invoice: Invoice) => total + (invoice.totalAmount || 0), 0);
+        .reduce((total, item) => total + item.amountPaid, 0);
 
-      // Generate monthly data for revenue
+      // Generate monthly data for all received payments.
       const revenueMonthlyData = [];
       for (let i = 5; i >= 0; i--) {
         const month = new Date(currentYear, currentMonth - i, 1);
@@ -196,18 +202,18 @@ const Dashboard: React.FC = () => {
         const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
         const monthEnd = new Date(month.getFullYear(), month.getMonth() + 1, 0);
 
-        const monthlyRevenue = paidInvoices
-          .filter((invoice: Invoice) => {
+        const monthlyRevenue = invoicesWithPayments
+          .filter(({ invoice }) => {
             const invoiceDate = new Date(invoice.date);
             return invoiceDate >= monthStart && invoiceDate <= monthEnd;
           })
-          .reduce((total: number, invoice: Invoice) => total + (invoice.totalAmount || 0), 0);
+          .reduce((total, item) => total + item.amountPaid, 0);
 
         revenueMonthlyData.push({ month: monthName, revenue: monthlyRevenue });
       }
 
-      const totalRevenue = paidInvoices.reduce(
-        (total: number, invoice: Invoice) => total + (invoice.totalAmount || 0),
+      const totalRevenue = invoicesWithPayments.reduce(
+        (total, item) => total + item.amountPaid,
         0
       );
 
