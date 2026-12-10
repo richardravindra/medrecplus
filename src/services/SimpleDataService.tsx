@@ -1,4 +1,4 @@
-import { Patient, Invoice, Appointment, Operator, Treatment, CustomExamination } from '../types';
+import { Patient, Invoice, Appointment, AppointmentStatus, Operator, Treatment, CustomExamination } from '../types';
 import { storage } from './UnifiedStorage';
 import { medicalCache, memoryManager } from '../utils/SimpleMemoryManager';
 import { log } from '../utils/logger';
@@ -276,8 +276,8 @@ class SimpleDataService {
             !('appointmentId' in item)
           ) {
             return matchesAppointmentStatus(
-              (item as Appointment).status,
-              value as Appointment['status']
+              (item as unknown as Appointment).status,
+              value as AppointmentStatus | 'all'
             );
           }
 
