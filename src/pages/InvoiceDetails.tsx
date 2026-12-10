@@ -342,7 +342,13 @@ ${invoice.payments?.length
   ? invoice.payments.map(item => `- ${formatDateForPrint(item.paidAt)} | ${item.method.toUpperCase()} | ${formatCurrencyForPrint(item.amount, currency)}${item.reference ? ` | ${item.reference}` : ''}`).join('\n')
   : invoice.status === 'paid' ? 'Paid before payment history was introduced' : 'No payments recorded'}
 
-REFUND HISTORY:\n${invoice.refunds?.length\n  ? invoice.refunds.map(item => `- ${formatDateForPrint(item.refundedAt)} | ${item.method.toUpperCase()} | ${formatCurrencyForPrint(item.amount, currency)} | ${item.reason}${item.reference ? ` | ${item.reference}` : ''}`).join('\\n')\n  : 'No refunds recorded'}\n\nINVOICE NUMBER: ${invoice.invoiceNumber}
+REFUND HISTORY:
+${invoice.refunds?.length
+  ? invoice.refunds.map(item => `- ${formatDateForPrint(item.refundedAt)} | ${item.method.toUpperCase()} | ${formatCurrencyForPrint(item.amount, currency)} | ${item.reason}${item.reference ? ` | ${item.reference}` : ''}`).join('\n')
+  : 'No refunds recorded'}
+
+INVOICE NUMBER: ${invoice.invoiceNumber}
+
 OPERATOR: ${invoice.operatorName}
 STATUS: ${getInvoiceStatusLabel(getInvoicePaymentSummary(invoice).status).toUpperCase()}
 
