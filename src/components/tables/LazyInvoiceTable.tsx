@@ -5,6 +5,11 @@ import Delete from '@mui/icons-material/Delete';
 import ArrowUpward from '@mui/icons-material/ArrowUpward';
 import ArrowDownward from '@mui/icons-material/ArrowDownward';
 import { Invoice } from '../../types';
+import {
+  getInvoicePaymentSummary,
+  getInvoiceStatusColor,
+  getInvoiceStatusLabel
+} from '../../utils/invoicePayments';
 import { formatCurrencyWhole } from '../../utils/currencyUtils';
 
 interface LazyInvoiceTableProps {
@@ -84,18 +89,7 @@ const TableComponent: React.FC<LazyInvoiceTableProps> = ({
     return `${day}/${month}/${year} ${hours}:${minutes}`;
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status?.toLowerCase()) {
-      case 'paid':
-        return 'success';
-      case 'unpaid':
-        return 'warning';
-      case 'void':
-        return 'danger';
-      default:
-        return 'neutral';
-    }
-  };
+  const getStatusColor = getInvoiceStatusColor;
 
   // Sortable header component
   const SortableHeader: React.FC<{
@@ -277,9 +271,28 @@ const TableComponent: React.FC<LazyInvoiceTableProps> = ({
               )}
               {columnVisibility.status && (
                 <td style={{ padding: '12px' }}>
-                  <Chip size='sm' color={getStatusColor(invoice.status)} variant='soft'>
-                    {invoice.status || 'Pending'}
-                  </Chip>
+                  {(() => {
+                    const summary = getInvoicePaymentSummary(invoice);
+                    return (
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'flex-start',
+                          gap: 0.5
+                        }}
+                      >
+                        <Chip size='sm' color={getStatusColor(summary.status)} variant='soft'>
+                          {getInvoiceStatusLabel(summary.status)}
+                        </Chip>
+                        {summary.balanceDue > 0 && summary.status !== 'void' && (
+                          <Typography level='body-xs' color='warning'>
+                            Due: {formatCurrencyWhole(summary.balanceDue)}
+                          </Typography>
+                        )}
+                      </Box>
+                    );
+                  })()}
                 </td>
               )}
               {columnVisibility.date && (
