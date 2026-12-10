@@ -27,6 +27,7 @@ A modern offline cross-platform medical records management application built wit
 
 ### Financial Management
 - **💰 Optimized Invoicing System**: Generate and manage patient invoices with sorting and filtering
+- **↩️ Invoice Refund Tracking**: Record partial or full refunds with reasons, methods, references, and an auditable refund history
 - **📈 Revenue Tracking**: Monitor financial performance with interactive charts
 - **🧾 Receipt Management**: Generate professional receipts with customizable headers and footers
 - **💱 Multi-Currency Support**: Configurable currency settings with real-time formatting

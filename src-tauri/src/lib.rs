@@ -309,7 +309,7 @@ async fn setup_encryption(password: String, state: State<'_, AppState>) -> Resul
     // Update the database connection to use encryption
     {
         let db = state.db.lock().unwrap();
-        setup_encrypted_connection(&*db, &key)
+        setup_encrypted_connection(&db, &key)
             .map_err(|e| format!("Failed to setup encryption: {}", e))?;
         ensure_app_storage_table(&db)
             .map_err(|e| format!("Failed to initialize application storage: {}", e))?;
@@ -348,7 +348,7 @@ async fn unlock_database(password: String, state: State<'_, AppState>) -> Result
     // Test the key by attempting to setup encryption
     {
         let db = state.db.lock().unwrap();
-        setup_encrypted_connection(&*db, &key)
+        setup_encrypted_connection(&db, &key)
             .map_err(|_e| "Invalid password or corrupted database".to_string())?;
         ensure_app_storage_table(&db)
             .map_err(|e| format!("Failed to initialize application storage: {}", e))?;

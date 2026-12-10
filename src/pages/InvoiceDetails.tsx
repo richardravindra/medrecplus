@@ -22,12 +22,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { storage } from '../services/UnifiedStorage';
 import SimpleDataService from '../services/SimpleDataService';
-import { Invoice, InvoicePayment, InvoicePaymentMethod, Patient } from '../types';
+import { Invoice, InvoicePayment, InvoicePaymentMethod, InvoiceRefund, Patient } from '../types';
 import {
   getInvoicePaymentSummary,
   getInvoiceStatusColor,
   getInvoiceStatusLabel,
-  recordInvoicePayment
+  recordInvoicePayment,
+  recordInvoiceRefund
 } from '../utils/invoicePayments';
 import { formatCurrencyForPrint, useCurrency } from '../utils/currencyUtils';
 import { log } from '../utils/logger';
@@ -62,6 +63,11 @@ const InvoiceDetails: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<InvoicePaymentMethod>('cash');
   const [paymentReference, setPaymentReference] = useState('');
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundMethod, setRefundMethod] = useState<InvoicePaymentMethod>('cash');
+  const [refundReference, setRefundReference] = useState('');
+  const [refundReason, setRefundReason] = useState('');
+  const [refundError, setRefundError] = useState<string | null>(null);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [receiptConfig, setReceiptConfig] = useState<ReceiptConfig>({
     header: defaultHeader,
@@ -124,9 +130,8 @@ const InvoiceDetails: React.FC = () => {
   const voidInvoice = async () => {
     if (!invoice) return;
 
-    const summary = getInvoicePaymentSummary(invoice);
-    if (summary.amountPaid > 0) {
-      setPaymentError('Invoices with recorded payments cannot be voided. Record a refund separately.');
+    if ((invoice.payments?.length || 0) > 0 || (invoice.refunds?.length || 0) > 0) {
+      setPaymentError('Invoices with payment or refund history cannot be voided.');
       return;
     }
 
@@ -185,6 +190,51 @@ const InvoiceDetails: React.FC = () => {
       );
     } catch (error) {
       setPaymentError(error instanceof Error ? error.message : 'Failed to record payment.');
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const handleRecordRefund = async () => {
+    if (!invoice || isUpdating) return;
+
+    const refund: InvoiceRefund = {
+      id: Math.max(Date.now(), ...(invoice.refunds || []).map(existing => existing.id + 1)),
+      amount: Number(refundAmount),
+      method: refundMethod,
+      refundedAt: new Date().toISOString(),
+      reason: refundReason.trim(),
+      ...(refundReference.trim() ? { reference: refundReference.trim() } : {})
+    };
+
+    setIsUpdating(true);
+    setRefundError(null);
+    try {
+      const updates = recordInvoiceRefund(invoice, refund);
+      const updatedInvoice = await SimpleDataService.updateInvoice(invoice.id, {
+        ...updates,
+        updated_at: new Date().toISOString()
+      });
+      if (!updatedInvoice) throw new Error('Invoice not found');
+
+      setInvoice(updatedInvoice);
+      setRefundAmount('');
+      setRefundReference('');
+      setRefundReason('');
+      showToast('success', 'Refund recorded successfully.');
+      log.info(
+        'Invoice refund recorded',
+        {
+          invoiceId: invoice.id,
+          amount: refund.amount,
+          method: refund.method,
+          reason: refund.reason,
+          netPaid: getInvoicePaymentSummary(updatedInvoice).amountPaid
+        },
+        'InvoiceDetails'
+      );
+    } catch (error) {
+      setRefundError(error instanceof Error ? error.message : 'Failed to record refund.');
     } finally {
       setIsUpdating(false);
     }
@@ -284,7 +334,7 @@ ${treatmentsText}
 
 ${'═'.repeat(50)}
 TOTAL: ${formatCurrencyForPrint(invoice.totalAmount, currency).replace(currency.symbol, currency.symbol.toUpperCase())}
-AMOUNT PAID: ${formatCurrencyForPrint(getInvoicePaymentSummary(invoice).amountPaid, currency)}
+AMOUNT PAID (NET): ${formatCurrencyForPrint(getInvoicePaymentSummary(invoice).amountPaid, currency)}\nAMOUNT REFUNDED: ${formatCurrencyForPrint(getInvoicePaymentSummary(invoice).amountRefunded, currency)}
 BALANCE DUE: ${formatCurrencyForPrint(getInvoicePaymentSummary(invoice).balanceDue, currency)}
 
 PAYMENT HISTORY:
@@ -292,7 +342,13 @@ ${invoice.payments?.length
   ? invoice.payments.map(item => `- ${formatDateForPrint(item.paidAt)} | ${item.method.toUpperCase()} | ${formatCurrencyForPrint(item.amount, currency)}${item.reference ? ` | ${item.reference}` : ''}`).join('\n')
   : invoice.status === 'paid' ? 'Paid before payment history was introduced' : 'No payments recorded'}
 
+REFUND HISTORY:
+${invoice.refunds?.length
+  ? invoice.refunds.map(item => `- ${formatDateForPrint(item.refundedAt)} | ${item.method.toUpperCase()} | ${formatCurrencyForPrint(item.amount, currency)} | ${item.reason}${item.reference ? ` | ${item.reference}` : ''}`).join('\n')
+  : 'No refunds recorded'}
+
 INVOICE NUMBER: ${invoice.invoiceNumber}
+
 OPERATOR: ${invoice.operatorName}
 STATUS: ${getInvoiceStatusLabel(getInvoicePaymentSummary(invoice).status).toUpperCase()}
 
@@ -460,7 +516,7 @@ ${receiptConfig.footer}`;
           <Box
             sx={{
               display: 'grid',
-              gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' },
+              gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, minmax(0, 1fr))' },
               gap: 1
             }}
           >
@@ -469,8 +525,14 @@ ${receiptConfig.footer}`;
               <Typography level='title-md'>{formatCurrencyForPrint(paymentSummary.totalAmount, currency)}</Typography>
             </Box>
             <Box>
-              <Typography level='body-xs' color='neutral'>Paid</Typography>
+              <Typography level='body-xs' color='neutral'>Net paid</Typography>
               <Typography level='title-md' color='success'>{formatCurrencyForPrint(paymentSummary.amountPaid, currency)}</Typography>
+            </Box>
+            <Box>
+              <Typography level='body-xs' color='neutral'>Refunded</Typography>
+              <Typography level='title-md' color={paymentSummary.amountRefunded > 0 ? 'danger' : 'neutral'}>
+                {formatCurrencyForPrint(paymentSummary.amountRefunded, currency)}
+              </Typography>
             </Box>
             <Box>
               <Typography level='body-xs' color='neutral'>Balance due</Typography>
@@ -539,7 +601,9 @@ ${receiptConfig.footer}`;
             </Typography>
           )}
 
-          {paymentSummary.amountPaid === 0 && paymentSummary.status !== 'void' && (
+          {(invoice.payments?.length || 0) === 0 &&
+            (invoice.refunds?.length || 0) === 0 &&
+            paymentSummary.status !== 'void' && (
             <Button
               size='sm'
               variant='outlined'
@@ -583,6 +647,110 @@ ${receiptConfig.footer}`;
                 ? 'Legacy invoice marked paid; historical payment details are unavailable.'
                 : 'No payments recorded yet.'}
             </Typography>
+          )}
+
+          <Divider />
+          <Typography level='title-sm'>Refund history</Typography>
+          {invoice.refunds && invoice.refunds.length > 0 ? (
+            <Stack spacing={1}>
+              {invoice.refunds.map(refund => (
+                <Box
+                  key={refund.id}
+                  sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}
+                >
+                  <Box>
+                    <Typography level='body-sm'>
+                      {refund.method.replace('_', ' ')} · {formatDate(refund.refundedAt)}
+                    </Typography>
+                    <Typography level='body-xs' color='neutral'>
+                      {refund.reason}
+                    </Typography>
+                    {refund.reference && (
+                      <Typography level='body-xs' color='neutral'>
+                        {refund.reference}
+                      </Typography>
+                    )}
+                  </Box>
+                  <Typography level='body-sm' fontWeight='lg' color='danger'>
+                    −{formatCurrencyForPrint(refund.amount, currency)}
+                  </Typography>
+                </Box>
+              ))}
+            </Stack>
+          ) : (
+            <Typography level='body-sm' color='neutral'>No refunds recorded yet.</Typography>
+          )}
+
+          {refundError && <Alert color='danger' variant='soft'>{refundError}</Alert>}
+
+          {paymentSummary.amountPaid > 0 && paymentSummary.status !== 'void' && (
+            <Stack spacing={1}>
+              <Typography level='title-sm'>Record a refund</Typography>
+              {invoice.payments && invoice.payments.length > 0 ? (
+                <>
+                  <Box
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                      gap: 1
+                    }}
+                  >
+                    <FormControl>
+                      <FormLabel>Amount (max {formatCurrencyForPrint(paymentSummary.amountPaid, currency)})</FormLabel>
+                      <Input
+                        type='number'
+                        value={refundAmount}
+                        onChange={event => setRefundAmount(event.target.value)}
+                        slotProps={{ input: { min: 0.01, max: paymentSummary.amountPaid, step: '0.01' } }}
+                        placeholder={String(paymentSummary.amountPaid)}
+                      />
+                    </FormControl>
+                    <FormControl>
+                      <FormLabel>Refund method</FormLabel>
+                      <Select
+                        value={refundMethod}
+                        onChange={(_, value) => setRefundMethod(value ?? 'cash')}
+                      >
+                        <Option value='cash'>Cash</Option>
+                        <Option value='card'>Card</Option>
+                        <Option value='bank_transfer'>Bank transfer</Option>
+                        <Option value='other'>Other</Option>
+                      </Select>
+                    </FormControl>
+                  </Box>
+                  <FormControl>
+                    <FormLabel>Reason</FormLabel>
+                    <Input
+                      value={refundReason}
+                      onChange={event => setRefundReason(event.target.value)}
+                      placeholder='Why is this refund being issued?'
+                    />
+                  </FormControl>
+                  <FormControl>
+                    <FormLabel>Reference / note (optional)</FormLabel>
+                    <Input
+                      value={refundReference}
+                      onChange={event => setRefundReference(event.target.value)}
+                      placeholder='Refund transaction ID or note'
+                    />
+                  </FormControl>
+                  <Button
+                    color='danger'
+                    variant='outlined'
+                    onClick={handleRecordRefund}
+                    disabled={isUpdating || !refundAmount.trim() || !refundReason.trim()}
+                    loading={isUpdating}
+                  >
+                    Record refund
+                  </Button>
+                </>
+              ) : (
+                <Alert color='warning' variant='soft'>
+                  This legacy paid invoice has no payment ledger. A refund cannot be recorded
+                  without an auditable original payment entry.
+                </Alert>
+              )}
+            </Stack>
           )}
         </Stack>
       </Card>
@@ -689,9 +857,15 @@ ${receiptConfig.footer}`;
         {/* Paid and outstanding amounts */}
         <Box sx={{ mb: 3 }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-            <Typography level='body-sm' sx={{ color: '#000000' }}>AMOUNT PAID</Typography>
+            <Typography level='body-sm' sx={{ color: '#000000' }}>NET AMOUNT PAID</Typography>
             <Typography level='body-sm' sx={{ color: '#000000' }}>
               {formatCurrencyForPrint(paymentSummary.amountPaid, currency)}
+            </Typography>
+          </Box>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+            <Typography level='body-sm' sx={{ color: '#000000' }}>AMOUNT REFUNDED</Typography>
+            <Typography level='body-sm' sx={{ color: '#000000' }}>
+              {formatCurrencyForPrint(paymentSummary.amountRefunded, currency)}
             </Typography>
           </Box>
           <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>

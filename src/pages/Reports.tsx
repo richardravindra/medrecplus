@@ -394,7 +394,8 @@ const ReportsOptimized: React.FC = () => {
           'Patient Name': invoice.patientName,
           Operator: invoice.operatorName,
           Amount: invoice.totalAmount,
-          'Amount Paid': summary.amountPaid,
+          'Amount Paid (Net)': summary.amountPaid,
+          'Amount Refunded': summary.amountRefunded,
           'Balance Due': summary.balanceDue,
           Status: getInvoiceStatusLabel(summary.status)
         };
@@ -408,12 +409,15 @@ const ReportsOptimized: React.FC = () => {
       // Set column widths
       const colWidths = [
         { wch: 5 }, // No
-        { wch: 15 }, // Invoice Number
+        { wch: 18 }, // Invoice Number
         { wch: 12 }, // Date
         { wch: 25 }, // Patient Name
         { wch: 20 }, // Operator
         { wch: 15 }, // Amount
-        { wch: 10 } // Status
+        { wch: 15 }, // Amount paid (net)
+        { wch: 15 }, // Amount refunded
+        { wch: 15 }, // Balance due
+        { wch: 16 } // Status
       ];
       ws['!cols'] = colWidths;
 
@@ -664,7 +668,7 @@ const ReportsOptimized: React.FC = () => {
                 {formatCurrencyWhole(getTotalRevenue())}
               </Typography>
               <Typography level='body-xs' sx={{ color: '#ffffff', opacity: 0.8 }}>
-                Total Revenue (Paid Invoices)
+                Net Revenue (After Refunds)
               </Typography>
             </Box>
           </Card>

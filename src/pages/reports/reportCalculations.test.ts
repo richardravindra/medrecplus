@@ -88,7 +88,14 @@ describe('reportCalculations', () => {
         operatorId: 1,
         totalAmount: 500,
         status: 'partially_paid',
-        payments: [{ id: 1, amount: 125, method: 'cash', paidAt: '2026-12-10T10:00:00.000Z' }]
+        payments: [{ id: 1, amount: 125, method: 'cash', paidAt: '2026-12-10T10:00:00.000Z' }],
+        refunds: [{
+          id: 1,
+          amount: 25,
+          method: 'cash',
+          refundedAt: '2026-12-10T11:00:00.000Z',
+          reason: 'Duplicate charge'
+        }]
       },
       { operatorId: 1, totalAmount: 200, status: 'unpaid' }
     ] as Invoice[];
@@ -96,7 +103,7 @@ describe('reportCalculations', () => {
     const result = aggregateOperatorReports([], invoices, operators, []);
 
     expect(result[0].invoiceCount).toBe(1);
-    expect(result[0].revenue).toBe(125);
+    expect(result[0].revenue).toBe(100);
   });
 
   it('indexes all characters so substring searches return complete matches', () => {
