@@ -12,7 +12,7 @@ import SimpleDataService from '../services/SimpleDataService';
 import { log } from '../utils/logger';
 import { Invoice } from '../types';
 import { useCurrency, formatCurrency } from '../utils/currencyUtils';
-import { getInvoicePaymentSummary } from '../utils/invoicePayments';
+import { getInvoiceCashFlowSummary } from '../utils/invoiceCashFlow';
 
 interface PatientStats {
   totalPatients: number;
@@ -177,43 +177,37 @@ const Dashboard: React.FC = () => {
         monthlyData: appointmentMonthlyData
       });
 
-      const invoicesWithPayments = invoices
-        .map((invoice: Invoice) => ({
-          invoice,
-          amountPaid: getInvoicePaymentSummary(invoice).amountPaid
-        }))
-        .filter(({ invoice, amountPaid }) => amountPaid > 0 && invoice.status !== 'void');
+      // Cash-basis reporting dates each receipt and refund by its actual transaction date.
+      const currentPeriod = {
+        year: String(currentYear),
+        month: String(currentMonth + 1).padStart(2, '0')
+      };
+      const revenueThisMonth = invoices.reduce(
+        (total, invoice: Invoice) =>
+          total + getInvoiceCashFlowSummary(invoice, currentPeriod).netCashFlow,
+        0
+      );
 
-      // Calculate received revenue this month.
-      const revenueThisMonth = invoicesWithPayments
-        .filter(({ invoice }) => {
-          const invoiceDate = new Date(invoice.date);
-          return (
-            invoiceDate.getMonth() === currentMonth && invoiceDate.getFullYear() === currentYear
-          );
-        })
-        .reduce((total, item) => total + item.amountPaid, 0);
-
-      // Generate monthly data for all received payments.
+      // Generate monthly net cash-flow data, including refunds issued in each month.
       const revenueMonthlyData = [];
       for (let i = 5; i >= 0; i--) {
         const month = new Date(currentYear, currentMonth - i, 1);
         const monthName = month.toLocaleDateString('en-US', { month: 'short' });
-        const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
-        const monthEnd = new Date(month.getFullYear(), month.getMonth() + 1, 0);
-
-        const monthlyRevenue = invoicesWithPayments
-          .filter(({ invoice }) => {
-            const invoiceDate = new Date(invoice.date);
-            return invoiceDate >= monthStart && invoiceDate <= monthEnd;
-          })
-          .reduce((total, item) => total + item.amountPaid, 0);
+        const period = {
+          year: String(month.getFullYear()),
+          month: String(month.getMonth() + 1).padStart(2, '0')
+        };
+        const monthlyRevenue = invoices.reduce(
+          (total, invoice: Invoice) =>
+            total + getInvoiceCashFlowSummary(invoice, period).netCashFlow,
+          0
+        );
 
         revenueMonthlyData.push({ month: monthName, revenue: monthlyRevenue });
       }
 
-      const totalRevenue = invoicesWithPayments.reduce(
-        (total, item) => total + item.amountPaid,
+      const totalRevenue = invoices.reduce(
+        (total, invoice: Invoice) => total + getInvoiceCashFlowSummary(invoice).netCashFlow,
         0
       );
 
@@ -426,7 +420,7 @@ const Dashboard: React.FC = () => {
             flexWrap: 'wrap'
           }}
         >
-          {/* Revenue This Month Card */}
+          {/* Net Cash Flow This Month Card */}
           <Card
             variant='outlined'
             sx={{
@@ -447,13 +441,13 @@ const Dashboard: React.FC = () => {
             >
               <Box>
                 <Typography level='h4' sx={{ mb: 0.5 }}>
-                  Revenue This Month
+                  Net Cash Flow This Month
                 </Typography>
                 <Typography level='h2' color='success' sx={{ mb: 0.5 }}>
                   {formatCurrency(revenueStats.thisMonth, currency)}
                 </Typography>
                 <Typography level='body-sm' sx={{ color: '#ffffff' }}>
-                  Total revenue: {formatCurrency(revenueStats.totalRevenue, currency)}
+                  Total net cash flow: {formatCurrency(revenueStats.totalRevenue, currency)}
                 </Typography>
               </Box>
 
@@ -490,7 +484,7 @@ const Dashboard: React.FC = () => {
                   dataKey='revenue'
                   stroke='var(--joy-palette-primary-500)'
                   height={220}
-                  title='Revenue Trend'
+                  title='Net Cash Flow Trend'
                   formatYAxis={formatCurrencyShort}
                   formatTooltip={formatCurrencyShort}
                 />

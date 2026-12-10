@@ -27,6 +27,7 @@ import {
   getInvoiceStatusColor,
   getInvoiceStatusLabel
 } from '../utils/invoicePayments';
+import { getInvoiceCashFlowSummary } from '../utils/invoiceCashFlow';
 import {
   aggregateOperatorReports,
   buildPatientSearchIndex,
@@ -80,7 +81,7 @@ const ReportsOptimized: React.FC = () => {
   const [filteredDataStats, setFilteredDataStats] = useState({
     totalAppointments: 0,
     totalInvoices: 0,
-    paidInvoices: 0,
+    cashFlowInvoices: 0,
     filteredAppointments: 0,
     filteredInvoices: 0
   });
@@ -146,8 +147,11 @@ const ReportsOptimized: React.FC = () => {
   // Keep presentation state in the page; aggregation is pure and independently testable.
   const generateReportData = useCallback(
     (appointments: Appointment[], invoices: Invoice[]) =>
-      aggregateOperatorReports(appointments, invoices, operators, selectedOperators),
-    [selectedOperators, operators]
+      aggregateOperatorReports(appointments, invoices, operators, selectedOperators, {
+        year: selectedYear,
+        month: selectedMonth
+      }),
+    [selectedOperators, operators, selectedYear, selectedMonth]
   );
 
   // Main data loading effect
@@ -173,7 +177,7 @@ const ReportsOptimized: React.FC = () => {
       setFilteredDataStats({
         totalAppointments: 0,
         totalInvoices: 0,
-        paidInvoices: 0,
+        cashFlowInvoices: 0,
         filteredAppointments: 0,
         filteredInvoices: 0
       });
@@ -199,7 +203,7 @@ const ReportsOptimized: React.FC = () => {
         setFilteredDataStats({
           totalAppointments: result.totalAppointments,
           totalInvoices: result.totalInvoices,
-          paidInvoices: result.invoices.filter(inv => getInvoicePaymentSummary(inv).amountPaid > 0).length,
+          cashFlowInvoices: result.invoices.length,
           filteredAppointments: result.appointments.length,
           filteredInvoices: result.invoices.length
         });
@@ -387,16 +391,21 @@ const ReportsOptimized: React.FC = () => {
       // Prepare data for export
       const exportData = invoices.map((invoice, index) => {
         const summary = getInvoicePaymentSummary(invoice);
+        const cashFlow = getInvoiceCashFlowSummary(invoice, {
+          year: selectedYear,
+          month: selectedMonth
+        });
         return {
           No: index + 1,
           'Invoice Number': invoice.invoiceNumber,
-          Date: formatDate(invoice.date),
+          'Invoice Date': formatDate(invoice.date),
           'Patient Name': invoice.patientName,
           Operator: invoice.operatorName,
-          Amount: invoice.totalAmount,
-          'Amount Paid (Net)': summary.amountPaid,
-          'Amount Refunded': summary.amountRefunded,
-          'Balance Due': summary.balanceDue,
+          'Invoice Amount': invoice.totalAmount,
+          'Cash Received (Period)': cashFlow.cashReceived,
+          'Refunds Issued (Period)': cashFlow.amountRefunded,
+          'Net Cash Flow (Period)': cashFlow.netCashFlow,
+          'Current Balance Due': summary.balanceDue,
           Status: getInvoiceStatusLabel(summary.status)
         };
       });
@@ -410,13 +419,14 @@ const ReportsOptimized: React.FC = () => {
       const colWidths = [
         { wch: 5 }, // No
         { wch: 18 }, // Invoice Number
-        { wch: 12 }, // Date
+        { wch: 12 }, // Invoice date
         { wch: 25 }, // Patient Name
         { wch: 20 }, // Operator
-        { wch: 15 }, // Amount
-        { wch: 15 }, // Amount paid (net)
-        { wch: 15 }, // Amount refunded
-        { wch: 15 }, // Balance due
+        { wch: 15 }, // Invoice amount
+        { wch: 18 }, // Cash received in period
+        { wch: 18 }, // Refunds issued in period
+        { wch: 18 }, // Net cash flow in period
+        { wch: 18 }, // Current balance due
         { wch: 16 } // Status
       ];
       ws['!cols'] = colWidths;
@@ -536,7 +546,7 @@ const ReportsOptimized: React.FC = () => {
                 Total Invoices: {filteredDataStats.totalInvoices.toLocaleString()}
               </Typography>
               <Typography level='body-xs' sx={{ color: '#ffffff', opacity: 0.8 }}>
-                Paid Invoices: {filteredDataStats.paidInvoices.toLocaleString()}
+                Invoices With Cash-Flow Activity: {filteredDataStats.cashFlowInvoices.toLocaleString()}
               </Typography>
               <Typography level='body-xs' sx={{ color: '#ffffff', opacity: 0.8 }}>
                 Filtered Appointments: {filteredDataStats.filteredAppointments.toLocaleString()}
@@ -668,7 +678,7 @@ const ReportsOptimized: React.FC = () => {
                 {formatCurrencyWhole(getTotalRevenue())}
               </Typography>
               <Typography level='body-xs' sx={{ color: '#ffffff', opacity: 0.8 }}>
-                Net Revenue (After Refunds)
+                Net Cash Flow (Selected Period)
               </Typography>
             </Box>
           </Card>
@@ -690,7 +700,7 @@ const ReportsOptimized: React.FC = () => {
                   No data available
                 </Typography>
                 <Typography level='body-sm' sx={{ color: '#ffffff', opacity: 0.8 }}>
-                  No appointments or paid invoices found for the selected period and operators.
+                  No appointments or payment/refund activity found for the selected period and operators.
                 </Typography>
               </Box>
             ) : (
@@ -740,19 +750,19 @@ const ReportsOptimized: React.FC = () => {
                           {item.invoiceCount.toLocaleString()}
                         </Typography>
                         <Typography level='body-xs' sx={{ color: '#ffffff', opacity: 0.8 }}>
-                          Paid Invoices
+                          Invoices With Activity
                         </Typography>
                       </Box>
 
                       <Box sx={{ textAlign: 'center' }}>
-                        <Chip color='success' variant='soft' size='sm'>
+                        <Chip color={item.revenue < 0 ? 'danger' : 'success'} variant='soft' size='sm'>
                           {formatCurrencyWhole(item.revenue)}
                         </Chip>
                         <Typography
                           level='body-xs'
                           sx={{ color: '#ffffff', opacity: 0.8, mt: 0.25 }}
                         >
-                          Revenue
+                          Net Cash Flow
                         </Typography>
                       </Box>
 

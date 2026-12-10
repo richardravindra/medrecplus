@@ -1,5 +1,8 @@
 import { Appointment, Invoice, Operator, Patient } from '../../types';
-import { getInvoicePaymentSummary } from '../../utils/invoicePayments';
+import {
+  getInvoiceCashFlowSummary,
+  type CashFlowPeriod
+} from '../../utils/invoiceCashFlow';
 
 export interface ReportFilters {
   year: string;
@@ -43,22 +46,17 @@ export function filterReportCollections(
     );
   });
 
+  const period: CashFlowPeriod = { year: filters.year, month: filters.month };
   const filteredInvoices = invoices.filter(invoice => {
-    const paymentSummary = getInvoicePaymentSummary(invoice);
-    if (paymentSummary.status === 'void' || paymentSummary.amountPaid <= 0) return false;
+    if (
+      filters.operators.length > 0 &&
+      !filters.operators.includes(invoice.operatorId)
+    ) {
+      return false;
+    }
 
-    const dateToCheck = invoice.appointmentDate || invoice.date || invoice.created_at;
-    const invoiceDate = new Date(dateToCheck);
-    if (Number.isNaN(invoiceDate.getTime())) return false;
-
-    const invoiceMonth = String(invoiceDate.getMonth() + 1).padStart(2, '0');
-    const invoiceYear = String(invoiceDate.getFullYear());
-
-    return (
-      (!filters.year || invoiceYear === filters.year) &&
-      (!filters.month || invoiceMonth === filters.month) &&
-      (filters.operators.length === 0 || filters.operators.includes(invoice.operatorId))
-    );
+    // Keep invoices with any receipt or refund in the selected cash-flow period.
+    return getInvoiceCashFlowSummary(invoice, period).eventCount > 0;
   });
 
   return {
@@ -73,7 +71,8 @@ export function aggregateOperatorReports(
   appointments: Appointment[],
   invoices: Invoice[],
   operators: Operator[],
-  selectedOperatorIds: number[]
+  selectedOperatorIds: number[],
+  period: CashFlowPeriod = {}
 ): ReportData[] {
   const relevantOperators =
     selectedOperatorIds.length > 0
@@ -102,10 +101,10 @@ export function aggregateOperatorReports(
   invoices.forEach(invoice => {
     const current = operatorMap.get(invoice.operatorId);
     if (current) {
-      const paymentSummary = getInvoicePaymentSummary(invoice);
-      if (paymentSummary.status !== 'void' && paymentSummary.amountPaid > 0) {
+      const cashFlow = getInvoiceCashFlowSummary(invoice, period);
+      if (cashFlow.eventCount > 0) {
         current.invoiceCount += 1;
-        current.revenue += paymentSummary.amountPaid;
+        current.revenue += cashFlow.netCashFlow;
       }
     }
   });

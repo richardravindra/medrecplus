@@ -61,8 +61,8 @@ describe('reportCalculations', () => {
       { operatorId: 2 }
     ] as Appointment[];
     const invoices = [
-      { operatorId: 1, totalAmount: 100, status: 'paid' },
-      { operatorId: 2, totalAmount: 250, status: 'paid' }
+      { operatorId: 1, totalAmount: 100, status: 'paid', date: '2026-12-01T00:00:00.000Z' },
+      { operatorId: 2, totalAmount: 250, status: 'paid', date: '2026-12-02T00:00:00.000Z' }
     ] as Invoice[];
 
     const result = aggregateOperatorReports(appointments, invoices, operators, []);
@@ -86,6 +86,7 @@ describe('reportCalculations', () => {
     const invoices = [
       {
         operatorId: 1,
+        date: '2026-12-09T00:00:00.000Z',
         totalAmount: 500,
         status: 'partially_paid',
         payments: [{ id: 1, amount: 125, method: 'cash', paidAt: '2026-12-10T10:00:00.000Z' }],
@@ -104,6 +105,58 @@ describe('reportCalculations', () => {
 
     expect(result[0].invoiceCount).toBe(1);
     expect(result[0].revenue).toBe(100);
+  });
+
+  it('filters and reports revenue by payment and refund transaction month', () => {
+    const operators = [{ id: 1, name: 'Dr. One' }] as Operator[];
+    const invoices = [
+      {
+        operatorId: 1,
+        date: '2026-11-28T10:00:00.000Z',
+        totalAmount: 200,
+        status: 'paid',
+        payments: [
+          { id: 1, amount: 150, method: 'cash', paidAt: '2026-11-30T10:00:00.000Z' },
+          { id: 2, amount: 50, method: 'card', paidAt: '2026-12-05T10:00:00.000Z' }
+        ],
+        refunds: [{
+          id: 1,
+          amount: 25,
+          method: 'cash',
+          refundedAt: '2026-12-12T10:00:00.000Z',
+          reason: 'Duplicate charge'
+        }]
+      }
+    ] as Invoice[];
+
+    const december = filterReportCollections([], invoices, {
+      year: '2026',
+      month: '12',
+      operators: []
+    });
+    expect(december.invoices).toHaveLength(1);
+    const decemberReport = aggregateOperatorReports(
+      [],
+      december.invoices,
+      operators,
+      [],
+      { year: '2026', month: '12' }
+    );
+    expect(decemberReport[0]).toMatchObject({ invoiceCount: 1, revenue: 25 });
+
+    const november = filterReportCollections([], invoices, {
+      year: '2026',
+      month: '11',
+      operators: []
+    });
+    const novemberReport = aggregateOperatorReports(
+      [],
+      november.invoices,
+      operators,
+      [],
+      { year: '2026', month: '11' }
+    );
+    expect(novemberReport[0]).toMatchObject({ invoiceCount: 1, revenue: 150 });
   });
 
   it('indexes all characters so substring searches return complete matches', () => {
