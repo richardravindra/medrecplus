@@ -51,22 +51,20 @@ describe('ErrorBoundary', () => {
     consoleSpy.mockRestore();
   });
 
-  it('should provide retry functionality', async () => {
+  it('should provide retry functionality after the failed child is fixed', async () => {
     const user = userEvent.setup();
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => { /* empty */ });
 
     const TestComponent = () => {
       const [shouldThrow, setShouldThrow] = React.useState(true);
+
       return (
-        <ErrorBoundary>
-          {shouldThrow ? (
-            <button onClick={() => setShouldThrow(false)}>
-              Fix Error
-            </button>
-          ) : (
-            <div>Fixed!</div>
-          )}
-        </ErrorBoundary>
+        <>
+          <button onClick={() => setShouldThrow(false)}>Fix Error</button>
+          <ErrorBoundary>
+            <ThrowError shouldThrow={shouldThrow} />
+          </ErrorBoundary>
+        </>
       );
     };
 
@@ -75,8 +73,9 @@ describe('ErrorBoundary', () => {
     expect(screen.getByText(/Something went wrong/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Fix Error/ }));
+    await user.click(screen.getByRole('button', { name: /Try Again/ }));
 
-    expect(screen.getByText('Fixed!')).toBeInTheDocument();
+    expect(screen.getByText('No error')).toBeInTheDocument();
 
     consoleSpy.mockRestore();
   });
