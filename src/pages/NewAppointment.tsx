@@ -809,6 +809,7 @@ const NewAppointment: React.FC = () => {
         operatorId: selectedOperator?.id || 0,
         date: appointmentDate.toISOString(),
         durationMinutes: formData.durationMinutes,
+        status: 'scheduled',
         vitalSigns: {
           bloodPressure: formData.vitalSigns.bloodPressure.trim() || 'Not recorded',
           respirationRate: formData.vitalSigns.respirationRate || 0,

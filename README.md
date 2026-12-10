@@ -14,7 +14,7 @@ A modern offline cross-platform medical records management application built wit
 
 ### Appointments & Scheduling
 - **📅 Optimized Appointment Management**: Schedule and manage patient appointments with performance optimization
-- **🔄 Appointment Details**: Track appointment status and patient information
+- **🔄 Appointment Lifecycle**: Track scheduled, confirmed, completed, cancelled, and no-show visits from appointment details
 - **📊 Vital Signs Recording**: Comprehensive vital signs capture including custom examinations
 - **💰 Treatment Integration**: Direct treatment selection and pricing during appointments
 

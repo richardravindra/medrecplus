@@ -1,10 +1,14 @@
 import React, { Suspense } from 'react';
-import { Table, Box, CircularProgress, Typography, IconButton } from '@mui/joy';
+import { Table, Box, CircularProgress, Typography, IconButton, Chip } from '@mui/joy';
 import Visibility from '@mui/icons-material/Visibility';
 import Delete from '@mui/icons-material/Delete';
 import ArrowUpward from '@mui/icons-material/ArrowUpward';
 import ArrowDownward from '@mui/icons-material/ArrowDownward';
 import { Appointment } from '../../types';
+import {
+  getAppointmentStatusColor,
+  getAppointmentStatusLabel
+} from '../../utils/appointmentStatus';
 import { formatCurrencyWhole } from '../../utils/currencyUtils';
 
 interface LazyAppointmentTableProps {
@@ -111,6 +115,7 @@ const TableComponent: React.FC<LazyAppointmentTableProps> = ({
             {columnVisibility.patientName && (
               <th style={{ whiteSpace: 'nowrap', padding: '12px' }}>Patient Name</th>
             )}
+            <th style={{ whiteSpace: 'nowrap', padding: '12px' }}>Status</th>
             {columnVisibility.vitalSigns && (
               <th style={{ whiteSpace: 'nowrap', padding: '12px' }}>Vital Signs</th>
             )}
@@ -217,6 +222,15 @@ const TableComponent: React.FC<LazyAppointmentTableProps> = ({
                     </Typography>
                   </td>
                 )}
+                <td style={{ padding: '12px' }}>
+                  <Chip
+                    size='sm'
+                    variant='soft'
+                    color={getAppointmentStatusColor(appointment.status)}
+                  >
+                    {getAppointmentStatusLabel(appointment.status)}
+                  </Chip>
+                </td>
                 {columnVisibility.vitalSigns && (
                   <td style={{ padding: '12px', fontSize: '12px' }}>
                     {formatVitalSigns(appointment.vitalSigns)}

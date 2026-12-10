@@ -43,6 +43,10 @@ export function findAppointmentConflicts(
   const candidateEnd = candidateStart + candidateDuration * 60_000;
 
   return appointments.flatMap(appointment => {
+    if (appointment.status === 'cancelled') {
+      return [];
+    }
+
     if (candidate.id !== undefined && appointment.id === candidate.id) {
       return [];
     }
