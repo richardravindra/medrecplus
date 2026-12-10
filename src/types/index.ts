@@ -51,6 +51,8 @@ export interface Appointment {
   operatorName: string;
   operatorId: number;
   date: string;
+  /** Appointment slot length; older records default to 30 minutes. */
+  durationMinutes?: number;
   vitalSigns: VitalSigns;
   treatments: Treatment[];
   totalPrice: number;
