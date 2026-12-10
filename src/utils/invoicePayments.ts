@@ -30,18 +30,17 @@ export function getInvoicePaymentSummary(invoice: Invoice): InvoicePaymentSummar
     Number.isFinite(invoice.totalAmount) ? Math.max(0, invoice.totalAmount) : 0
   );
   const hasPaymentHistory = Boolean(invoice.payments && invoice.payments.length > 0);
-  const grossAmountPaid = Math.min(
-    totalAmount,
-    hasPaymentHistory
-      ? sumValidAmounts(invoice.payments)
-      : invoice.status === 'paid'
-        ? totalAmount
-        : 0
-  );
+  const grossAmountPaid = hasPaymentHistory
+    ? sumValidAmounts(invoice.payments)
+    : invoice.status === 'paid'
+      ? totalAmount
+      : 0;
   const amountRefunded = roundMoney(
     Math.min(grossAmountPaid, sumValidAmounts(invoice.refunds))
   );
-  const amountPaid = roundMoney(Math.max(0, grossAmountPaid - amountRefunded));
+  // A later repayment can make cumulative gross payments exceed the invoice total.
+  // Cap the net settlement, not the gross ledger, so repayments after refunds remain visible.
+  const amountPaid = roundMoney(Math.min(totalAmount, Math.max(0, grossAmountPaid - amountRefunded)));
   const balanceDue = roundMoney(Math.max(0, totalAmount - amountPaid));
 
   let status: InvoiceStatus;
