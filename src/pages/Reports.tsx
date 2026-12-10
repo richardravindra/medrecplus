@@ -700,7 +700,7 @@ const ReportsOptimized: React.FC = () => {
                   No data available
                 </Typography>
                 <Typography level='body-sm' sx={{ color: '#ffffff', opacity: 0.8 }}>
-                  No appointments or paid invoices found for the selected period and operators.
+                  No appointments or payment/refund activity found for the selected period and operators.
                 </Typography>
               </Box>
             ) : (
@@ -755,7 +755,7 @@ const ReportsOptimized: React.FC = () => {
                       </Box>
 
                       <Box sx={{ textAlign: 'center' }}>
-                        <Chip color='success' variant='soft' size='sm'>
+                        <Chip color={item.revenue < 0 ? 'danger' : 'success'} variant='soft' size='sm'>
                           {formatCurrencyWhole(item.revenue)}
                         </Chip>
                         <Typography
