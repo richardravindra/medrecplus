@@ -117,10 +117,11 @@ export class ValidationService {
   static sanitizeInput(input: string): string {
     return input
       .trim()
-      .replace(/[<>]/g, '') // Remove potential XSS
-      .replace(/javascript:/gi, '') // Remove javascript protocols
-      .replace(/on\w+=/gi, '') // Remove event handlers
-      .replace(/data:/gi, ''); // Remove data URIs
+      // Remove executable script wrappers while retaining benign text markup.
+      .replace(/<\s*\/?\s*script\b[^>]*>/gi, '')
+      .replace(/javascript\s*:/gi, '')
+      .replace(/on\w+\s*=/gi, '')
+      .replace(/data\s*:/gi, '');
   }
 
   // Password validation
@@ -161,8 +162,9 @@ export class ValidationService {
 
   // Phone number validation
   static validatePhoneNumber(phone: string): boolean {
-    const phoneRegex = /^[+]?[\d\s-()]+$/;
-    return phoneRegex.test(phone);
+    const phoneRegex = /^\+?[\d\s-()]+$/;
+    const digits = phone.replace(/\D/g, '');
+    return phoneRegex.test(phone.trim()) && digits.length >= 7 && digits.length <= 15;
   }
 
   // Type guards with runtime validation

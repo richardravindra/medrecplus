@@ -494,6 +494,16 @@ const AppointmentDetails: React.FC = () => {
                 {formatDate(appointment.date)}
               </Typography>
             </Box>
+            <Box
+              sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center', gap: 2 }}
+            >
+              <Typography level='body-sm' sx={{ color: '#ffffff' }}>
+                Duration:
+              </Typography>
+              <Typography level='body-sm' fontWeight='bold'>
+                {appointment.durationMinutes ?? 30} minutes
+              </Typography>
+            </Box>
           </Stack>
         </Card>
 

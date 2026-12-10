@@ -1,5 +1,5 @@
-use argon2::{Argon2, PasswordHasher};
 use argon2::password_hash::{rand_core::OsRng, SaltString};
+use argon2::{Argon2, PasswordHasher};
 use rusqlite::{params, Connection, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -30,8 +30,8 @@ impl EncryptionManager {
 
     pub fn derive_key(&self, password: &str) -> Result<Vec<u8>, String> {
         let argon2 = Argon2::default();
-        let parsed_salt = SaltString::from_b64(&self.salt)
-            .map_err(|e| format!("Invalid salt: {}", e))?;
+        let parsed_salt =
+            SaltString::from_b64(&self.salt).map_err(|e| format!("Invalid salt: {}", e))?;
 
         let password_hash = argon2
             .hash_password(password.as_bytes(), &parsed_salt)
@@ -52,11 +52,13 @@ impl EncryptionManager {
             is_encrypted: true,
         };
 
-        let config_json = serde_json::to_string(&config)
-            .map_err(|_e| rusqlite::Error::InvalidColumnType(0, "config".to_string(), rusqlite::types::Type::Text))?;
+        let config_json = serde_json::to_string(&config).map_err(|_e| {
+            rusqlite::Error::InvalidColumnType(0, "config".to_string(), rusqlite::types::Type::Text)
+        })?;
 
-        fs::write(config_path, config_json)
-            .map_err(|_e| rusqlite::Error::InvalidPath(config_path.to_string_lossy().to_string().into()))?;
+        fs::write(config_path, config_json).map_err(|_e| {
+            rusqlite::Error::InvalidPath(config_path.to_string_lossy().to_string().into())
+        })?;
 
         Ok(())
     }
@@ -66,11 +68,13 @@ impl EncryptionManager {
             return Ok(None);
         }
 
-        let config_content = fs::read_to_string(config_path)
-            .map_err(|_e| rusqlite::Error::InvalidPath(config_path.to_string_lossy().to_string().into()))?;
+        let config_content = fs::read_to_string(config_path).map_err(|_e| {
+            rusqlite::Error::InvalidPath(config_path.to_string_lossy().to_string().into())
+        })?;
 
-        let config: EncryptionConfig = serde_json::from_str(&config_content)
-            .map_err(|_e| rusqlite::Error::InvalidColumnType(0, "config".to_string(), rusqlite::types::Type::Text))?;
+        let config: EncryptionConfig = serde_json::from_str(&config_content).map_err(|_e| {
+            rusqlite::Error::InvalidColumnType(0, "config".to_string(), rusqlite::types::Type::Text)
+        })?;
 
         Ok(Some(config))
     }
@@ -129,7 +133,7 @@ pub fn migrate_to_encrypted(
             key TEXT PRIMARY KEY NOT NULL,
             value TEXT NOT NULL,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        );"
+        );",
     )?;
 
     {
@@ -151,7 +155,16 @@ pub fn migrate_to_encrypted(
         })?;
 
         for row in rows {
-            let (id, record_number, name, age, address, phone_number, initial_diagnosis, created_at) = row?;
+            let (
+                id,
+                record_number,
+                name,
+                age,
+                address,
+                phone_number,
+                initial_diagnosis,
+                created_at,
+            ) = row?;
             encrypted_conn.execute(
                 "INSERT INTO patients
                  (id, record_number, name, age, address, phone_number, initial_diagnosis, created_at)
@@ -170,9 +183,8 @@ pub fn migrate_to_encrypted(
     )?;
 
     if has_app_storage {
-        let mut statement = unencrypted_conn.prepare(
-            "SELECT key, value, updated_at FROM app_storage"
-        )?;
+        let mut statement =
+            unencrypted_conn.prepare("SELECT key, value, updated_at FROM app_storage")?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,

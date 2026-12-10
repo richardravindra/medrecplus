@@ -7,13 +7,13 @@ pub fn mobile_main() {
     main()
 }
 
+use chrono::Datelike;
+use rusqlite::{params, Connection, Result};
 use serde::{Deserialize, Serialize};
-use rusqlite::{Connection, Result, params};
 use std::sync::{Arc, Mutex};
 use tauri::State;
-use chrono::Datelike;
 mod encryption;
-use encryption::{EncryptionManager, setup_encrypted_connection, migrate_to_encrypted};
+use encryption::{migrate_to_encrypted, setup_encrypted_connection, EncryptionManager};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Patient {
@@ -94,7 +94,11 @@ async fn add_patient(patient: Patient, state: State<'_, AppState>) -> Result<Str
 }
 
 #[tauri::command]
-async fn update_patient(id: i32, patient: Patient, state: State<'_, AppState>) -> Result<String, String> {
+async fn update_patient(
+    id: i32,
+    patient: Patient,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
     let db = state.db.lock().unwrap();
 
     db.execute(
@@ -130,7 +134,7 @@ fn ensure_app_storage_table(conn: &Connection) -> rusqlite::Result<()> {
             key TEXT PRIMARY KEY NOT NULL,
             value TEXT NOT NULL,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        );"
+        );",
     )
 }
 
@@ -158,7 +162,7 @@ fn migrate_legacy_patients_to_storage(conn: &Connection) -> rusqlite::Result<()>
     let patients = {
         let mut statement = conn.prepare(
             "SELECT id, record_number, name, age, address, phone_number, initial_diagnosis
-             FROM patients ORDER BY id DESC"
+             FROM patients ORDER BY id DESC",
         )?;
         let rows = statement.query_map([], |row| {
             Ok(Patient {
@@ -240,7 +244,8 @@ async fn generate_record_number(state: State<'_, AppState>) -> Result<String, St
         .prepare("SELECT COUNT(*) as count FROM patients")
         .map_err(|e| e.to_string())?;
 
-    let count: i64 = stmt.query_row([], |row| row.get(0))
+    let count: i64 = stmt
+        .query_row([], |row| row.get(0))
         .map_err(|e| e.to_string())?;
 
     let year = chrono::Utc::now().year();
@@ -257,7 +262,7 @@ async fn print_invoice(text: String, job_name: Option<String>) -> Result<String,
     // Since Rust can't directly call Kotlin, we'll return a special response
     // that JavaScript will handle by calling the Android interface
     let job_name_str = job_name.unwrap_or_else(|| "Invoice".to_string());
-    
+
     // Return a marker that tells JavaScript to call the Android interface
     Ok(format!("PRINT:{}:{}", job_name_str, text))
 }
@@ -297,7 +302,8 @@ async fn setup_encryption(password: String, state: State<'_, AppState>) -> Resul
         ".medrec_encryption".to_string()
     };
 
-    encryption_manager.save_config(std::path::Path::new(&config_path))
+    encryption_manager
+        .save_config(std::path::Path::new(&config_path))
         .map_err(|e| format!("Failed to save encryption config: {}", e))?;
 
     // Update the database connection to use encryption
@@ -377,7 +383,10 @@ async fn is_database_encrypted() -> Result<bool, String> {
 }
 
 #[tauri::command]
-async fn migrate_to_encrypted_database(password: String, state: State<'_, AppState>) -> Result<String, String> {
+async fn migrate_to_encrypted_database(
+    password: String,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
     // Validate password strength
     if password.len() < 8 {
         return Err("Password must be at least 8 characters long".to_string());
@@ -399,11 +408,8 @@ async fn migrate_to_encrypted_database(password: String, state: State<'_, AppSta
     let encrypted_path = format!("{}.encrypted", db_path);
 
     // Create encrypted database
-    let encrypted_conn = migrate_to_encrypted(
-        &state.db.lock().unwrap(),
-        &encrypted_path,
-        &key
-    ).map_err(|e| format!("Failed to migrate to encrypted database: {}", e))?;
+    let encrypted_conn = migrate_to_encrypted(&state.db.lock().unwrap(), &encrypted_path, &key)
+        .map_err(|e| format!("Failed to migrate to encrypted database: {}", e))?;
 
     // Save encryption config
     let config_path = if cfg!(target_os = "android") {
@@ -415,7 +421,8 @@ async fn migrate_to_encrypted_database(password: String, state: State<'_, AppSta
         ".medrec_encryption".to_string()
     };
 
-    encryption_manager.save_config(std::path::Path::new(&config_path))
+    encryption_manager
+        .save_config(std::path::Path::new(&config_path))
         .map_err(|e| format!("Failed to save encryption config: {}", e))?;
 
     // Update state with new encrypted connection
@@ -462,11 +469,10 @@ fn init_database() -> Result<Connection> {
         "patients.db".to_string()
     };
 
-    let conn = Connection::open(&db_path)
-        .map_err(|e| {
-            eprintln!("Failed to open database at {}: {}", db_path, e);
-            e
-        })?;
+    let conn = Connection::open(&db_path).map_err(|e| {
+        eprintln!("Failed to open database at {}: {}", db_path, e);
+        e
+    })?;
 
     // Check if database is encrypted
     let config_path = if cfg!(target_os = "android") {
@@ -527,8 +533,7 @@ pub async fn main() {
             eprintln!("Fatal: Failed to initialize database: {}", e);
             // Instead of panicking, we'll create an in-memory database as fallback
             eprintln!("Falling back to in-memory database");
-            Connection::open(":memory:")
-                .expect("Failed to create in-memory database")
+            Connection::open(":memory:").expect("Failed to create in-memory database")
         }
     };
 
@@ -550,7 +555,10 @@ pub async fn main() {
     }
 
     if let Err(error) = migrate_legacy_patients_to_storage(&conn) {
-        eprintln!("Failed to migrate legacy patients into application storage: {}", error);
+        eprintln!(
+            "Failed to migrate legacy patients into application storage: {}",
+            error
+        );
     }
 
     let app_state = AppState {
