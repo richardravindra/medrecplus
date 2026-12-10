@@ -56,7 +56,7 @@ jobs:
       run: npm run test -- --run
 
     - name: Check Rust formatting
-      run: cargo fmt --all -- --check
+      run: cargo fmt --manifest-path=src-tauri/Cargo.toml --all -- --check
 
     - name: Run Rust clippy
       run: cargo clippy --all-targets --all-features -- -D warnings
