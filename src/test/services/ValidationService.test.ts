@@ -69,7 +69,7 @@ describe('ValidationService', () => {
 
     it('should remove data URIs', () => {
       const result = ValidationService.sanitizeInput('data:text/html,<script>alert("xss")</script>');
-      expect(result).toBe(':text/html,<script>alert("xss")</script>');
+      expect(result).toBe('text/html,alert("xss")');
     });
   });
 
