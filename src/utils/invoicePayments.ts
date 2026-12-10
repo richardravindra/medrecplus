@@ -30,11 +30,14 @@ export function getInvoicePaymentSummary(invoice: Invoice): InvoicePaymentSummar
     Number.isFinite(invoice.totalAmount) ? Math.max(0, invoice.totalAmount) : 0
   );
   const hasPaymentHistory = Boolean(invoice.payments && invoice.payments.length > 0);
-  const grossAmountPaid = hasPaymentHistory
-    ? sumValidAmounts(invoice.payments)
-    : invoice.status === 'paid'
-      ? totalAmount
-      : 0;
+  const grossAmountPaid = Math.min(
+    totalAmount,
+    hasPaymentHistory
+      ? sumValidAmounts(invoice.payments)
+      : invoice.status === 'paid'
+        ? totalAmount
+        : 0
+  );
   const amountRefunded = roundMoney(
     Math.min(grossAmountPaid, sumValidAmounts(invoice.refunds))
   );
