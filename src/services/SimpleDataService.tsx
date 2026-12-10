@@ -1,8 +1,9 @@
-import { Patient, Invoice, Appointment, Operator, Treatment, CustomExamination } from '../types';
+import { Patient, Invoice, Appointment, AppointmentStatus, Operator, Treatment, CustomExamination } from '../types';
 import { storage } from './UnifiedStorage';
 import { medicalCache, memoryManager } from '../utils/SimpleMemoryManager';
 import { log } from '../utils/logger';
 import { SecurityService } from './SecurityService';
+import { matchesAppointmentStatus } from '../utils/appointmentStatus';
 
 export interface QueryOptions {
   search?: string;
@@ -58,7 +59,7 @@ class SimpleDataService {
         const paginatedResult = this.paginate(cached, queryOptions);
 
         // Update with cached total count if available
-        if (cachedTotalCount !== null) {
+        if (cachedTotalCount !== null && !queryOptions.search && !queryOptions.filters) {
           paginatedResult.totalCount = cachedTotalCount;
           paginatedResult.totalPages = Math.ceil(cachedTotalCount / (queryOptions.limit || 50));
         }
@@ -264,6 +265,20 @@ class SimpleDataService {
             const appointmentDate = new Date(itemDate || '');
             const endDate = new Date(value as string);
             return appointmentDate <= endDate;
+          }
+
+          // Legacy appointments without a status are treated as scheduled.
+          if (
+            key === 'status' &&
+            typeof item === 'object' &&
+            item !== null &&
+            'operatorId' in item &&
+            !('appointmentId' in item)
+          ) {
+            return matchesAppointmentStatus(
+              (item as unknown as Appointment).status,
+              value as AppointmentStatus | 'all'
+            );
           }
 
           // Default exact matching for other filters

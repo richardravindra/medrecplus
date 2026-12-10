@@ -44,6 +44,8 @@ export interface Treatment {
   [key: string]: unknown; // Index signature for DataEntity compatibility
 }
 
+export type AppointmentStatus = 'scheduled' | 'confirmed' | 'completed' | 'cancelled' | 'no_show';
+
 export interface Appointment {
   id: number;
   patientName: string;
@@ -53,6 +55,8 @@ export interface Appointment {
   date: string;
   /** Appointment slot length; older records default to 30 minutes. */
   durationMinutes?: number;
+  /** Workflow state; omitted on legacy records and interpreted as scheduled. */
+  status?: AppointmentStatus;
   vitalSigns: VitalSigns;
   treatments: Treatment[];
   totalPrice: number;

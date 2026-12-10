@@ -7,6 +7,7 @@ import Button from '@mui/joy/Button';
 import Chip from '@mui/joy/Chip';
 import Stack from '@mui/joy/Stack';
 import CircularProgress from '@mui/joy/CircularProgress';
+import Alert from '@mui/joy/Alert';
 import ArrowBack from '@mui/icons-material/ArrowBack';
 import People from '@mui/icons-material/People';
 import MedicalServices from '@mui/icons-material/MedicalServices';
@@ -25,7 +26,15 @@ import Textarea from '@mui/joy/Textarea';
 import FormLabel from '@mui/joy/FormLabel';
 import DialogContent from '@mui/joy/DialogContent';
 import FormControl from '@mui/joy/FormControl';
-import { Appointment, Treatment } from '../types';
+import { Appointment, AppointmentStatus, Treatment } from '../types';
+import { findAppointmentConflicts } from '../utils/appointmentScheduling';
+import {
+  getAppointmentStatus,
+  getAppointmentStatusActionLabel,
+  getAppointmentStatusColor,
+  getAppointmentStatusLabel,
+  getAvailableAppointmentStatusTransitions
+} from '../utils/appointmentStatus';
 import { dataService } from '../services/SimpleMedRecDataService';
 import SimpleDataService from '../services/SimpleDataService';
 import { log } from '../utils/logger';
@@ -51,6 +60,8 @@ const AppointmentDetails: React.FC = () => {
   const [editedTreatments, setEditedTreatments] = useState<AppointmentTreatment[]>([]);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [statusSaving, setStatusSaving] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   const checkIfInvoiceExists = useCallback(async (appointmentId: number) => {
     try {
@@ -352,6 +363,69 @@ const AppointmentDetails: React.FC = () => {
     closeNotesModal();
   };
 
+  const changeAppointmentStatus = async (nextStatus: AppointmentStatus) => {
+    if (!appointment || statusSaving) return;
+
+    const previousStatus = getAppointmentStatus(appointment.status);
+    setStatusSaving(true);
+    setStatusError(null);
+
+    try {
+      if (nextStatus === 'scheduled') {
+        const conflicts = findAppointmentConflicts(
+          {
+            id: appointment.id,
+            patientId: appointment.patientId,
+            operatorId: appointment.operatorId,
+            date: appointment.date,
+            durationMinutes: appointment.durationMinutes
+          },
+          await SimpleDataService.getAllAppointments()
+        );
+
+        if (conflicts.length > 0) {
+          const conflictingTime = new Intl.DateTimeFormat(undefined, {
+            dateStyle: 'medium',
+            timeStyle: 'short'
+          }).format(new Date(conflicts[0].appointment.date));
+          setStatusError(
+            `Cannot reopen this appointment because the patient or operator already has an overlapping booking at ${conflictingTime}.`
+          );
+          return;
+        }
+      }
+
+      const updatedAppointment = await SimpleDataService.updateAppointment(appointment.id, {
+        status: nextStatus
+      });
+
+      if (!updatedAppointment) {
+        throw new Error('Appointment not found');
+      }
+
+      setAppointment(updatedAppointment);
+      log.info(
+        'Appointment status changed',
+        {
+          appointmentId: appointment.id,
+          patientId: appointment.patientId,
+          from: previousStatus,
+          to: nextStatus
+        },
+        'AppointmentDetails'
+      );
+    } catch (error) {
+      log.error(
+        'Failed to update appointment status',
+        { error, appointmentId: appointment.id, nextStatus },
+        'AppointmentDetails'
+      );
+      setStatusError(error instanceof Error ? error.message : 'Could not update the appointment status. Please try again.');
+    } finally {
+      setStatusSaving(false);
+    }
+  };
+
   if (loading) {
     return (
       <Box
@@ -504,6 +578,37 @@ const AppointmentDetails: React.FC = () => {
                 {appointment.durationMinutes ?? 30} minutes
               </Typography>
             </Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+              <Typography level='body-sm' sx={{ color: '#ffffff' }}>
+                Status:
+              </Typography>
+              <Chip
+                size='sm'
+                variant='soft'
+                color={getAppointmentStatusColor(appointment.status)}
+              >
+                {getAppointmentStatusLabel(appointment.status)}
+              </Chip>
+              <Stack direction='row' spacing={1} useFlexGap flexWrap='wrap'>
+                {getAvailableAppointmentStatusTransitions(appointment.status).map(nextStatus => (
+                  <Button
+                    key={nextStatus}
+                    size='sm'
+                    variant='outlined'
+                    color={getAppointmentStatusColor(nextStatus)}
+                    disabled={statusSaving}
+                    onClick={() => changeAppointmentStatus(nextStatus)}
+                  >
+                    {getAppointmentStatusActionLabel(nextStatus)}
+                  </Button>
+                ))}
+              </Stack>
+            </Box>
+            {statusError && (
+              <Alert color='danger' variant='soft'>
+                {statusError}
+              </Alert>
+            )}
           </Stack>
         </Card>
 

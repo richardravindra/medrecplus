@@ -76,6 +76,15 @@ describe('findAppointmentConflicts', () => {
     expect(findAppointmentConflicts(candidate, [unrelated])).toHaveLength(0);
   });
 
+  it('does not block a slot with a cancelled appointment', () => {
+    const cancelled = makeAppointment({
+      patientId: 99,
+      status: 'cancelled'
+    });
+
+    expect(findAppointmentConflicts(candidate, [cancelled])).toHaveLength(0);
+  });
+
   it('uses a 30-minute duration for legacy appointments without duration metadata', () => {
     const legacy = makeAppointment({
       date: '2026-12-10T09:20:00.000Z',
