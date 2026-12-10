@@ -420,7 +420,7 @@ const Dashboard: React.FC = () => {
             flexWrap: 'wrap'
           }}
         >
-          {/* Revenue This Month Card */}
+          {/* Net Cash Flow This Month Card */}
           <Card
             variant='outlined'
             sx={{
@@ -441,13 +441,13 @@ const Dashboard: React.FC = () => {
             >
               <Box>
                 <Typography level='h4' sx={{ mb: 0.5 }}>
-                  Revenue This Month
+                  Net Cash Flow This Month
                 </Typography>
                 <Typography level='h2' color='success' sx={{ mb: 0.5 }}>
                   {formatCurrency(revenueStats.thisMonth, currency)}
                 </Typography>
                 <Typography level='body-sm' sx={{ color: '#ffffff' }}>
-                  Total revenue: {formatCurrency(revenueStats.totalRevenue, currency)}
+                  Total net cash flow: {formatCurrency(revenueStats.totalRevenue, currency)}
                 </Typography>
               </Box>
 
@@ -484,7 +484,7 @@ const Dashboard: React.FC = () => {
                   dataKey='revenue'
                   stroke='var(--joy-palette-primary-500)'
                   height={220}
-                  title='Revenue Trend'
+                  title='Net Cash Flow Trend'
                   formatYAxis={formatCurrencyShort}
                   formatTooltip={formatCurrencyShort}
                 />
