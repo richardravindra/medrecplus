@@ -77,6 +77,15 @@ export interface InvoicePayment {
   reference?: string;
 }
 
+export interface InvoiceRefund {
+  id: number;
+  amount: number;
+  method: InvoicePaymentMethod;
+  refundedAt: string;
+  reason: string;
+  reference?: string;
+}
+
 export interface Invoice {
   id: number;
   invoiceNumber: string;
@@ -93,6 +102,8 @@ export interface Invoice {
   status: InvoiceStatus;
   /** Payment ledger. Missing on legacy invoices. */
   payments?: InvoicePayment[];
+  /** Refund ledger. Missing on invoices without refunds. */
+  refunds?: InvoiceRefund[];
   created_at: string;
   updated_at?: string;
   [key: string]: unknown; // Index signature for DataEntity compatibility
