@@ -4,6 +4,7 @@ import { medicalCache, memoryManager } from '../utils/SimpleMemoryManager';
 import { log } from '../utils/logger';
 import { SecurityService } from './SecurityService';
 import { matchesAppointmentStatus } from '../utils/appointmentStatus';
+import { getInvoicePaymentSummary } from '../utils/invoicePayments';
 
 export interface QueryOptions {
   search?: string;
@@ -975,9 +976,10 @@ class SimpleDataService {
         storage.getInvoices()
       ]);
 
-      const totalRevenue = invoices
-        .filter(invoice => invoice.status === 'paid')
-        .reduce((sum, invoice) => sum + (invoice.totalAmount || 0), 0);
+      const totalRevenue = invoices.reduce(
+        (sum, invoice) => sum + getInvoicePaymentSummary(invoice).amountPaid,
+        0
+      );
 
       return {
         totalPatients: patients.length,
