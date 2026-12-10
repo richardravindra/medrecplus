@@ -162,6 +162,27 @@ describe('invoice payment and refund helpers', () => {
     expect(() => recordInvoiceRefund(afterSecond, refund({ amount: 1 }))).toThrow(/no remaining paid amount/i);
   });
 
+  it('accepts a repayment after a refund reopens the balance', () => {
+    const paid = {
+      ...baseInvoice,
+      status: 'paid' as const,
+      payments: [payment({ amount: 250000 })]
+    };
+    const refunded = recordInvoiceRefund(paid, refund({ amount: 50000 }));
+    const afterRefund = { ...paid, ...refunded };
+
+    const repayment = recordInvoicePayment(afterRefund, payment({ id: 2, amount: 50000 }));
+    const afterRepayment = { ...afterRefund, ...repayment };
+
+    expect(getInvoicePaymentSummary(afterRepayment)).toMatchObject({
+      totalAmount: 250000,
+      amountPaid: 250000,
+      amountRefunded: 50000,
+      balanceDue: 0,
+      status: 'paid'
+    });
+  });
+
   it('rejects refunds without payment history, a reason, a valid date, or a valid amount', () => {
     const legacyPaid = { ...baseInvoice, status: 'paid' as const };
     expect(() => recordInvoiceRefund(legacyPaid, refund())).toThrow(/legacy invoice/i);
