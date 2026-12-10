@@ -597,7 +597,7 @@ const AppointmentDetails: React.FC = () => {
                     variant='outlined'
                     color={getAppointmentStatusColor(nextStatus)}
                     disabled={statusSaving}
-                    onClick={() => void changeAppointmentStatus(nextStatus)}
+                    onClick={() => changeAppointmentStatus(nextStatus)}
                   >
                     {getAppointmentStatusActionLabel(nextStatus)}
                   </Button>

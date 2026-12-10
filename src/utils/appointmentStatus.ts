@@ -57,3 +57,11 @@ export function getAppointmentStatusActionLabel(status: AppointmentStatus): stri
       return 'Mark no-show';
   }
 }
+
+ 
+export function matchesAppointmentStatus(
+  status: AppointmentStatus | null | undefined,
+  filter: AppointmentStatus | 'all'
+): boolean {
+  return filter === 'all' || getAppointmentStatus(status) === filter;
+}

@@ -3,7 +3,8 @@ import {
   getAppointmentStatus,
   getAppointmentStatusColor,
   getAppointmentStatusLabel,
-  getAvailableAppointmentStatusTransitions
+  getAvailableAppointmentStatusTransitions,
+  matchesAppointmentStatus
 } from './appointmentStatus';
 
 describe('appointment status helpers', () => {
@@ -19,6 +20,15 @@ describe('appointment status helpers', () => {
     expect(getAppointmentStatusColor('completed')).toBe('success');
     expect(getAppointmentStatusColor('cancelled')).toBe('danger');
     expect(getAppointmentStatusLabel('no_show')).toBe('No-show');
+  });
+
+  it('filters legacy records as scheduled and supports every explicit status', () => {
+    expect(matchesAppointmentStatus(undefined, 'scheduled')).toBe(true);
+    expect(matchesAppointmentStatus(null, 'scheduled')).toBe(true);
+    expect(matchesAppointmentStatus('confirmed', 'scheduled')).toBe(false);
+    expect(matchesAppointmentStatus('confirmed', 'confirmed')).toBe(true);
+    expect(matchesAppointmentStatus('cancelled', 'cancelled')).toBe(true);
+    expect(matchesAppointmentStatus('completed', 'all')).toBe(true);
   });
 
   it('allows active appointments to move through operational states', () => {

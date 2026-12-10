@@ -11,6 +11,8 @@ import Menu from '@mui/joy/Menu';
 import MenuItem from '@mui/joy/MenuItem';
 import MenuButton from '@mui/joy/MenuButton';
 import Dropdown from '@mui/joy/Dropdown';
+import Select from '@mui/joy/Select';
+import Option from '@mui/joy/Option';
 import Search from '@mui/icons-material/Search';
 import Add from '@mui/icons-material/Add';
 import ViewColumn from '@mui/icons-material/ViewColumn';
@@ -26,7 +28,7 @@ import {
   useMemoizedCallback,
   usePerformanceMonitor
 } from '../hooks/usePerformanceOptimization';
-import { Appointment } from '../types';
+import { Appointment, AppointmentStatus } from '../types';
 import SimpleDataService from '../services/SimpleDataService';
 import { log } from '../utils/logger';
 import { LazyAppointmentTable } from '../components/tables/LazyAppointmentTable';
@@ -39,6 +41,7 @@ const OptimizedAppointments: React.FC = () => {
 
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<AppointmentStatus | 'all'>('all');
   const debouncedSearchTerm = useDebounce(searchTerm, 300);
   const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null]>([
     dayjs().startOf('day'),
@@ -79,7 +82,8 @@ const OptimizedAppointments: React.FC = () => {
       search: string = '',
       reset: boolean = false,
       startDate?: string,
-      endDate?: string
+      endDate?: string,
+      selectedStatus: AppointmentStatus | 'all' = 'all'
     ) => {
       perfMonitor.start();
       try {
@@ -87,17 +91,16 @@ const OptimizedAppointments: React.FC = () => {
           setLoading(true);
         }
 
+        const filters = {
+          ...(startDate && endDate ? { startDate, endDate } : {}),
+          ...(selectedStatus !== 'all' ? { status: selectedStatus } : {})
+        };
+
         const result = await SimpleDataService.getAppointments({
           page,
           limit: itemsPerPage,
           search: search || undefined,
-          filters:
-            startDate && endDate
-              ? {
-                  startDate: startDate,
-                  endDate: endDate
-                }
-              : undefined
+          filters: Object.keys(filters).length > 0 ? filters : undefined
         });
 
         if (reset || page === 1) {
@@ -112,7 +115,7 @@ const OptimizedAppointments: React.FC = () => {
       } catch (_error) {
         log.error(
           'Error loading appointments',
-          { error: _error, page, search, startDate, endDate },
+          { error: _error, page, search, startDate, endDate, selectedStatus },
           'OptimizedAppointments'
         );
       } finally {
@@ -136,9 +139,9 @@ const OptimizedAppointments: React.FC = () => {
   // Optimized search effect using debounced hook - reduced dependencies to prevent infinite loops
   useEffect(() => {
     setCurrentPage(1);
-    loadAppointments(1, debouncedSearchTerm, true, dateRange[0]?.toISOString(), dateRange[1]?.toISOString());
+    loadAppointments(1, debouncedSearchTerm, true, dateRange[0]?.toISOString(), dateRange[1]?.toISOString(), statusFilter);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedSearchTerm, dateRange]); // Remove loadAppointments to prevent infinite loop
+  }, [debouncedSearchTerm, dateRange, statusFilter]); // Remove loadAppointments to prevent infinite loops
 
   // Calculate totalPages for pagination
   const totalPages = Math.ceil(totalItems / itemsPerPage);
@@ -146,25 +149,25 @@ const OptimizedAppointments: React.FC = () => {
   // Memoized pagination handlers to prevent inline function recreation
   const handleFirstPage = useMemoizedCallback(() => {
     setCurrentPage(1);
-    loadAppointments(1, debouncedSearchTerm, true, dateRange[0]?.toISOString(), dateRange[1]?.toISOString());
-  }, [debouncedSearchTerm, dateRange]);
+    loadAppointments(1, debouncedSearchTerm, true, dateRange[0]?.toISOString(), dateRange[1]?.toISOString(), statusFilter);
+  }, [debouncedSearchTerm, dateRange, statusFilter]);
 
   const handlePrevPage = useMemoizedCallback(() => {
     const prevPage = Math.max(1, currentPage - 1);
     setCurrentPage(prevPage);
-    loadAppointments(prevPage, debouncedSearchTerm, true, dateRange[0]?.toISOString(), dateRange[1]?.toISOString());
-  }, [currentPage, debouncedSearchTerm, dateRange]);
+    loadAppointments(prevPage, debouncedSearchTerm, true, dateRange[0]?.toISOString(), dateRange[1]?.toISOString(), statusFilter);
+  }, [currentPage, debouncedSearchTerm, dateRange, statusFilter]);
 
   const handleNextPage = useMemoizedCallback(() => {
     const nextPage = Math.min(totalPages, currentPage + 1);
     setCurrentPage(nextPage);
-    loadAppointments(nextPage, debouncedSearchTerm, true, dateRange[0]?.toISOString(), dateRange[1]?.toISOString());
-  }, [currentPage, totalPages, debouncedSearchTerm, dateRange]);
+    loadAppointments(nextPage, debouncedSearchTerm, true, dateRange[0]?.toISOString(), dateRange[1]?.toISOString(), statusFilter);
+  }, [currentPage, totalPages, debouncedSearchTerm, dateRange, statusFilter]);
 
   const handleLastPage = useMemoizedCallback(() => {
     setCurrentPage(totalPages);
-    loadAppointments(totalPages, debouncedSearchTerm, true, dateRange[0]?.toISOString(), dateRange[1]?.toISOString());
-  }, [totalPages, debouncedSearchTerm, dateRange]);
+    loadAppointments(totalPages, debouncedSearchTerm, true, dateRange[0]?.toISOString(), dateRange[1]?.toISOString(), statusFilter);
+  }, [totalPages, debouncedSearchTerm, dateRange, statusFilter]);
 
   // Memoized filtered and sorted appointments for client-side operations
   const processedAppointments = useMemo(() => {
@@ -230,7 +233,8 @@ const OptimizedAppointments: React.FC = () => {
             debouncedSearchTerm,
             true,
             dateRange[0]?.toISOString(),
-            dateRange[1]?.toISOString()
+            dateRange[1]?.toISOString(),
+            statusFilter
           );
         } catch (_error) {
           log.error('Error deleting appointment', { error: _error, id }, 'OptimizedAppointments');
@@ -350,6 +354,26 @@ const OptimizedAppointments: React.FC = () => {
               }
             }}
           />
+
+          <Select
+            size='sm'
+            value={statusFilter}
+            onChange={(_, value) => setStatusFilter(value ?? 'all')}
+            aria-label='Filter appointments by status'
+            sx={{
+              minWidth: { xs: '100%', sm: 160 },
+              height: '36px',
+              backgroundColor: '#2d2d2d',
+              color: '#ffffff'
+            }}
+          >
+            <Option value='all'>All statuses</Option>
+            <Option value='scheduled'>Scheduled</Option>
+            <Option value='confirmed'>Confirmed</Option>
+            <Option value='completed'>Completed</Option>
+            <Option value='cancelled'>Cancelled</Option>
+            <Option value='no_show'>No-show</Option>
+          </Select>
 
           <Dropdown>
             <MenuButton
