@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Invoice, InvoicePayment } from '../types';
+import type { Invoice, InvoicePayment, InvoiceRefund } from '../types';
 import {
   getInvoicePaymentSummary,
   getInvoiceStatusColor,
   getInvoiceStatusLabel,
-  recordInvoicePayment
+  recordInvoicePayment,
+  recordInvoiceRefund
 } from './invoicePayments';
 
 const baseInvoice: Invoice = {
@@ -39,11 +40,23 @@ function payment(overrides: Partial<InvoicePayment> = {}): InvoicePayment {
   };
 }
 
-describe('invoice payment helpers', () => {
+function refund(overrides: Partial<InvoiceRefund> = {}): InvoiceRefund {
+  return {
+    id: 1,
+    amount: 50000,
+    method: 'cash',
+    refundedAt: '2026-12-10T10:00:00.000Z',
+    reason: 'Duplicate charge',
+    ...overrides
+  };
+}
+
+describe('invoice payment and refund helpers', () => {
   it('returns the full balance for an unpaid invoice', () => {
     expect(getInvoicePaymentSummary(baseInvoice)).toEqual({
       totalAmount: 250000,
       amountPaid: 0,
+      amountRefunded: 0,
       balanceDue: 250000,
       status: 'unpaid'
     });
@@ -54,6 +67,7 @@ describe('invoice payment helpers', () => {
     expect(getInvoicePaymentSummary(invoice)).toEqual({
       totalAmount: 250000,
       amountPaid: 100000,
+      amountRefunded: 0,
       balanceDue: 150000,
       status: 'partially_paid'
     });
@@ -65,15 +79,21 @@ describe('invoice payment helpers', () => {
     expect(getInvoicePaymentSummary({ ...baseInvoice, status: 'paid' })).toEqual({
       totalAmount: 250000,
       amountPaid: 250000,
+      amountRefunded: 0,
       balanceDue: 0,
       status: 'paid'
     });
   });
 
-  it('keeps void invoices void and prevents payments against them', () => {
-    const invoice = { ...baseInvoice, status: 'void' as const };
+  it('keeps void invoices void and prevents payments or refunds against them', () => {
+    const invoice = {
+      ...baseInvoice,
+      status: 'void' as const,
+      payments: [payment({ amount: 100000 })]
+    };
     expect(getInvoicePaymentSummary(invoice).status).toBe('void');
     expect(() => recordInvoicePayment(invoice, payment())).toThrow(/void invoice/i);
+    expect(() => recordInvoiceRefund(invoice, refund())).toThrow(/void invoice/i);
   });
 
   it('appends a partial payment and then marks the invoice paid when settled', () => {
@@ -101,5 +121,60 @@ describe('invoice payment helpers', () => {
   it('rejects additional payments once the invoice is fully paid', () => {
     const paid = { ...baseInvoice, status: 'paid' as const, payments: [payment({ amount: 250000 })] };
     expect(() => recordInvoicePayment(paid, payment())).toThrow(/fully paid/i);
+  });
+
+  it('records partial refunds and reopens the outstanding balance', () => {
+    const paid = {
+      ...baseInvoice,
+      status: 'paid' as const,
+      payments: [payment({ amount: 250000 })]
+    };
+    const updates = recordInvoiceRefund(paid, refund());
+    const updated = { ...paid, ...updates };
+
+    expect(updates.status).toBe('partially_paid');
+    expect(getInvoicePaymentSummary(updated)).toEqual({
+      totalAmount: 250000,
+      amountPaid: 200000,
+      amountRefunded: 50000,
+      balanceDue: 50000,
+      status: 'partially_paid'
+    });
+  });
+
+  it('supports multiple refunds but prevents cumulative refunds above net payments', () => {
+    const paid = {
+      ...baseInvoice,
+      status: 'paid' as const,
+      payments: [payment({ amount: 250000 })]
+    };
+    const first = recordInvoiceRefund(paid, refund({ amount: 100000 }));
+    const afterFirst = { ...paid, ...first };
+    const second = recordInvoiceRefund(afterFirst, refund({ id: 2, amount: 150000 }));
+    const afterSecond = { ...afterFirst, ...second };
+
+    expect(getInvoicePaymentSummary(afterSecond)).toMatchObject({
+      amountPaid: 0,
+      amountRefunded: 250000,
+      balanceDue: 250000,
+      status: 'unpaid'
+    });
+    expect(() => recordInvoiceRefund(afterSecond, refund({ amount: 1 }))).toThrow(/no remaining paid amount/i);
+  });
+
+  it('rejects refunds without payment history, a reason, a valid date, or a valid amount', () => {
+    const legacyPaid = { ...baseInvoice, status: 'paid' as const };
+    expect(() => recordInvoiceRefund(legacyPaid, refund())).toThrow(/legacy invoice/i);
+
+    const paid = {
+      ...baseInvoice,
+      status: 'paid' as const,
+      payments: [payment({ amount: 250000 })]
+    };
+    expect(() => recordInvoiceRefund(paid, refund({ amount: 0 }))).toThrow(/greater than zero/i);
+    expect(() => recordInvoiceRefund(paid, refund({ amount: -1 }))).toThrow(/greater than zero/i);
+    expect(() => recordInvoiceRefund(paid, refund({ amount: 250001 }))).toThrow(/net amount paid/i);
+    expect(() => recordInvoiceRefund(paid, refund({ reason: '  ' }))).toThrow(/reason is required/i);
+    expect(() => recordInvoiceRefund(paid, refund({ refundedAt: 'not-a-date' }))).toThrow(/date is invalid/i);
   });
 });
