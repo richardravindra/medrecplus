@@ -23,9 +23,10 @@ describe('reportCalculations', () => {
       },
       {
         date: '2026-12-03T10:00:00.000Z',
-        status: 'unpaid',
+        status: 'partially_paid',
         operatorId: 1,
-        totalAmount: 90
+        totalAmount: 90,
+        payments: [{ id: 1, amount: 30, method: 'cash', paidAt: '2026-12-03T11:00:00.000Z' }]
       },
       {
         date: '2026-11-03T10:00:00.000Z',
@@ -42,8 +43,9 @@ describe('reportCalculations', () => {
     });
 
     expect(result.appointments).toHaveLength(1);
-    expect(result.invoices).toHaveLength(1);
+    expect(result.invoices).toHaveLength(2);
     expect(result.invoices[0].totalAmount).toBe(125);
+    expect(result.invoices[1].status).toBe('partially_paid');
     expect(result.totalAppointments).toBe(3);
     expect(result.totalInvoices).toBe(3);
   });
@@ -59,8 +61,8 @@ describe('reportCalculations', () => {
       { operatorId: 2 }
     ] as Appointment[];
     const invoices = [
-      { operatorId: 1, totalAmount: 100 },
-      { operatorId: 2, totalAmount: 250 }
+      { operatorId: 1, totalAmount: 100, status: 'paid' },
+      { operatorId: 2, totalAmount: 250, status: 'paid' }
     ] as Invoice[];
 
     const result = aggregateOperatorReports(appointments, invoices, operators, []);
@@ -77,6 +79,24 @@ describe('reportCalculations', () => {
       invoiceCount: 1,
       revenue: 100
     });
+  });
+
+  it('reports partial payments as received revenue rather than the full invoice value', () => {
+    const operators = [{ id: 1, name: 'Dr. One' }] as Operator[];
+    const invoices = [
+      {
+        operatorId: 1,
+        totalAmount: 500,
+        status: 'partially_paid',
+        payments: [{ id: 1, amount: 125, method: 'cash', paidAt: '2026-12-10T10:00:00.000Z' }]
+      },
+      { operatorId: 1, totalAmount: 200, status: 'unpaid' }
+    ] as Invoice[];
+
+    const result = aggregateOperatorReports([], invoices, operators, []);
+
+    expect(result[0].invoiceCount).toBe(1);
+    expect(result[0].revenue).toBe(125);
   });
 
   it('indexes all characters so substring searches return complete matches', () => {
