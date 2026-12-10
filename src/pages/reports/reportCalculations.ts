@@ -1,4 +1,5 @@
 import { Appointment, Invoice, Operator, Patient } from '../../types';
+import { getInvoicePaymentSummary } from '../../utils/invoicePayments';
 
 export interface ReportFilters {
   year: string;
@@ -43,7 +44,8 @@ export function filterReportCollections(
   });
 
   const filteredInvoices = invoices.filter(invoice => {
-    if (invoice.status !== 'paid') return false;
+    const paymentSummary = getInvoicePaymentSummary(invoice);
+    if (paymentSummary.status === 'void' || paymentSummary.amountPaid <= 0) return false;
 
     const dateToCheck = invoice.appointmentDate || invoice.date || invoice.created_at;
     const invoiceDate = new Date(dateToCheck);
@@ -100,8 +102,11 @@ export function aggregateOperatorReports(
   invoices.forEach(invoice => {
     const current = operatorMap.get(invoice.operatorId);
     if (current) {
-      current.invoiceCount += 1;
-      current.revenue += invoice.totalAmount || 0;
+      const paymentSummary = getInvoicePaymentSummary(invoice);
+      if (paymentSummary.status !== 'void' && paymentSummary.amountPaid > 0) {
+        current.invoiceCount += 1;
+        current.revenue += paymentSummary.amountPaid;
+      }
     }
   });
 

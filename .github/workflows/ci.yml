@@ -75,14 +75,14 @@ jobs:
     - name: Run frontend unit tests
       run: npm run test -- --run
 
+    - name: Build frontend
+      run: npx vite build --mode production
+
     - name: Check Rust formatting
       run: cargo fmt --manifest-path=src-tauri/Cargo.toml --all -- --check
 
     - name: Run Rust clippy
       run: cargo clippy --manifest-path=src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
-
-    - name: Build frontend
-      run: npx vite build --mode production
 
     - name: Build Tauri app (dry run)
       run: cargo check --manifest-path=src-tauri/Cargo.toml --all-targets --all-features

@@ -23,6 +23,11 @@ import { useAlertDialog } from '../hooks/useDialog';
 import { useDebounce } from '../hooks/usePerformanceOptimization';
 import SimpleDataService from '../services/SimpleDataService';
 import {
+  getInvoicePaymentSummary,
+  getInvoiceStatusColor,
+  getInvoiceStatusLabel
+} from '../utils/invoicePayments';
+import {
   aggregateOperatorReports,
   buildPatientSearchIndex,
   filterReportCollections,
@@ -194,7 +199,7 @@ const ReportsOptimized: React.FC = () => {
         setFilteredDataStats({
           totalAppointments: result.totalAppointments,
           totalInvoices: result.totalInvoices,
-          paidInvoices: result.invoices.filter(inv => inv.status === 'paid').length,
+          paidInvoices: result.invoices.filter(inv => getInvoicePaymentSummary(inv).amountPaid > 0).length,
           filteredAppointments: result.appointments.length,
           filteredInvoices: result.invoices.length
         });
@@ -380,15 +385,20 @@ const ReportsOptimized: React.FC = () => {
       }
 
       // Prepare data for export
-      const exportData = invoices.map((invoice, index) => ({
-        No: index + 1,
-        'Invoice Number': invoice.invoiceNumber,
-        Date: formatDate(invoice.date),
-        'Patient Name': invoice.patientName,
-        Operator: invoice.operatorName,
-        Amount: invoice.totalAmount,
-        Status: invoice.status.charAt(0).toUpperCase() + invoice.status.slice(1)
-      }));
+      const exportData = invoices.map((invoice, index) => {
+        const summary = getInvoicePaymentSummary(invoice);
+        return {
+          No: index + 1,
+          'Invoice Number': invoice.invoiceNumber,
+          Date: formatDate(invoice.date),
+          'Patient Name': invoice.patientName,
+          Operator: invoice.operatorName,
+          Amount: invoice.totalAmount,
+          'Amount Paid': summary.amountPaid,
+          'Balance Due': summary.balanceDue,
+          Status: getInvoiceStatusLabel(summary.status)
+        };
+      });
 
       // Create workbook
       const ws = XLSX.utils.json_to_sheet(exportData);
@@ -1314,20 +1324,17 @@ const ReportsOptimized: React.FC = () => {
                             <Typography level='body-sm' fontWeight='bold'>
                               {formatCurrencyWhole(invoice.totalAmount)}
                             </Typography>
+                            <Typography level='body-xs' color='success'>
+                              Received: {formatCurrencyWhole(getInvoicePaymentSummary(invoice).amountPaid)}
+                            </Typography>
                           </td>
                           <td style={{ padding: '8px', textAlign: 'center' }}>
                             <Chip
                               variant='soft'
                               size='sm'
-                              color={
-                                invoice.status === 'paid'
-                                  ? 'success'
-                                  : invoice.status === 'unpaid'
-                                    ? 'warning'
-                                    : 'danger'
-                              }
+                              color={getInvoiceStatusColor(getInvoicePaymentSummary(invoice).status)}
                             >
-                              {invoice.status}
+                              {getInvoiceStatusLabel(getInvoicePaymentSummary(invoice).status)}
                             </Chip>
                           </td>
                         </tr>
@@ -1345,6 +1352,15 @@ const ReportsOptimized: React.FC = () => {
                       Total Amount:{' '}
                       {formatCurrencyWhole(
                         operatorInvoices.reduce((sum, invoice) => sum + invoice.totalAmount, 0)
+                      )}
+                    </Typography>
+                    <Typography level='body-sm' sx={{ color: 'text.secondary', mt: 0.5 }}>
+                      Amount Received:{' '}
+                      {formatCurrencyWhole(
+                        operatorInvoices.reduce(
+                          (sum, invoice) => sum + getInvoicePaymentSummary(invoice).amountPaid,
+                          0
+                        )
                       )}
                     </Typography>
                   </Box>
