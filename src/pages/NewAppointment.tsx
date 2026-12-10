@@ -20,13 +20,21 @@ import Search from '@mui/icons-material/Search';
 import Refresh from '@mui/icons-material/Refresh';
 import Clear from '@mui/icons-material/Clear';
 import { Patient, Operator, CustomExamination, Treatment, VitalSigns } from '../types';
+import SimpleDataService from '../services/SimpleDataService';
 import { dataService } from '../services/SimpleMedRecDataService';
+import {
+  findAppointmentConflicts,
+  toDateTimeLocalInput,
+  type AppointmentSlot
+} from '../utils/appointmentScheduling';
 import { log } from '../utils/logger';
 import { formatCurrency } from '../utils/currencyUtils';
 
 interface AppointmentData {
   patientId: string;
   operatorId: string;
+  appointmentDateTime: string;
+  durationMinutes: number;
   vitalSigns: VitalSigns;
   selectedTreatment: number | null;
 }
@@ -55,6 +63,8 @@ const NewAppointment: React.FC = () => {
   const [formData, setFormData] = useState<AppointmentData>({
     patientId: '',
     operatorId: '',
+    appointmentDateTime: toDateTimeLocalInput(new Date()),
+    durationMinutes: 30,
     vitalSigns: {
       bloodPressure: '',
       respirationRate: 0,
@@ -737,6 +747,17 @@ const NewAppointment: React.FC = () => {
       setError('Please select an operator');
       return false;
     }
+    if (
+      !formData.appointmentDateTime ||
+      !Number.isFinite(new Date(formData.appointmentDateTime).getTime())
+    ) {
+      setError('Please choose a valid appointment date and time');
+      return false;
+    }
+    if (!Number.isFinite(formData.durationMinutes) || formData.durationMinutes <= 0) {
+      setError('Please choose a valid appointment duration');
+      return false;
+    }
     return true;
   };
 
@@ -753,13 +774,41 @@ const NewAppointment: React.FC = () => {
     try {
       const selectedTreatmentData = treatments.find(t => t.id === formData.selectedTreatment);
       const selectedOperator = operators.find(op => op.id === parseInt(formData.operatorId));
+      const appointmentDate = new Date(formData.appointmentDateTime);
+      const appointmentSlot: AppointmentSlot = {
+        patientId: selectedPatient?.id || 0,
+        operatorId: selectedOperator?.id || 0,
+        date: appointmentDate.toISOString(),
+        durationMinutes: formData.durationMinutes
+      };
+      const conflicts = findAppointmentConflicts(
+        appointmentSlot,
+        await SimpleDataService.getAllAppointments()
+      );
+
+      if (conflicts.length > 0) {
+        const conflict = conflicts[0];
+        const conflictingResources = [
+          conflict.patientConflict ? `patient ${selectedPatient?.name || 'selected patient'}` : null,
+          conflict.operatorConflict ? `operator ${selectedOperator?.name || 'selected operator'}` : null
+        ].filter(Boolean);
+        const conflictingTime = new Intl.DateTimeFormat(undefined, {
+          dateStyle: 'medium',
+          timeStyle: 'short'
+        }).format(new Date(conflict.appointment.date));
+        setError(
+          `Scheduling conflict: ${conflictingResources.join(' and ')} already has an overlapping appointment at ${conflictingTime}. Choose another time or operator.`
+        );
+        return;
+      }
 
       const newAppointment = {
         patientName: selectedPatient?.name || '',
         patientId: selectedPatient?.id || 0,
         operatorName: selectedOperator?.name || '',
         operatorId: selectedOperator?.id || 0,
-        date: new Date().toISOString(),
+        date: appointmentDate.toISOString(),
+        durationMinutes: formData.durationMinutes,
         vitalSigns: {
           bloodPressure: formData.vitalSigns.bloodPressure.trim() || 'Not recorded',
           respirationRate: formData.vitalSigns.respirationRate || 0,
@@ -1055,6 +1104,52 @@ const NewAppointment: React.FC = () => {
                   </Typography>
                 )}
               </FormControl>
+
+              {/* Appointment Scheduling */}
+              <Box sx={{ maxWidth: '600px' }}>
+                <Typography level='h4' sx={{ mb: 2 }}>
+                  Appointment Schedule
+                </Typography>
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    gap: 2
+                  }}
+                >
+                  <FormControl>
+                    <FormLabel>Appointment date & time *</FormLabel>
+                    <Input
+                      type='datetime-local'
+                      value={formData.appointmentDateTime}
+                      onChange={event =>
+                        setFormData(prev => ({ ...prev, appointmentDateTime: event.target.value }))
+                      }
+                      required
+                    />
+                  </FormControl>
+                  <FormControl>
+                    <FormLabel>Duration *</FormLabel>
+                    <Select
+                      value={formData.durationMinutes}
+                      onChange={(_, value) =>
+                        setFormData(prev => ({ ...prev, durationMinutes: value ?? 30 }))
+                      }
+                      required
+                    >
+                      <Option value={15}>15 minutes</Option>
+                      <Option value={30}>30 minutes</Option>
+                      <Option value={45}>45 minutes</Option>
+                      <Option value={60}>1 hour</Option>
+                      <Option value={90}>1 hour 30 minutes</Option>
+                      <Option value={120}>2 hours</Option>
+                    </Select>
+                  </FormControl>
+                </Box>
+                <Typography level='body-xs' sx={{ color: '#ccc', mt: 1 }}>
+                  The selected operator and patient cannot have overlapping appointments.
+                </Typography>
+              </Box>
 
               {/* Vital Signs */}
               <Box sx={{ maxWidth: '600px' }}>
